@@ -9,6 +9,7 @@
       {{ m.icon('chevron-right') }}
       <div class="cp-grow">
         <strong>{{ c.name }}</strong> <span class="cp-muted">· {{ c.group.name }}</span>
+        {% if c.allergen %}<span class="cp-badge is-warn" title="{{ t('components.allergen') }}">{{ t('components.allergen_short') }}</span>{% endif %}
       </div>
       {% if c.product_id %}
         {% if c.price_missing_at %}<span class="cp-badge is-warn" title="{{ t('components.price_missing') }}">⚠</span>

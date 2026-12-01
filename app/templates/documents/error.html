@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{# Shown in the new tab instead of a PDF when the chef's template (Beállítások)
+   fails to render — e.g. a filter used on the wrong kind of value. #}
+{% block title %}{{ t('documents.error_title') }} · {{ t('app.title') }}{% endblock %}
+{% block heading %}{{ t('documents.error_title') }}{% endblock %}
+{% block content %}
+<article>
+  <p><span class="cp-badge is-warn">⚠</span> {{ error }}</p>
+  <p class="cp-muted">{{ t('documents.error_hint') }}</p>
+  <a role="button" href="/settings#documents">{{ t('settings.documents') }}</a>
+</article>
+{% endblock %}

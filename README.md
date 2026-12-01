@@ -43,6 +43,18 @@ verified customer requests here as draft offers via a narrow intake API.
   Offer lines flag their price confidence: an amber **$** when no price window
   covered the offer's pricing date (the earliest known price was used) and a red
   **⚠** when the component has no price at all, so the line is a bare 0 Ft.
+- **Címke & Gyártmánylap** — two buttons under the offer form open a **PDF in a
+  new tab**: a sticker (size set on Beállítások; the font shrinks until it fits one
+  label) and an A4 production sheet (one ingredient column per group). Both list
+  only **Alapanyag** (ingredient) components, in **descending amount** (g and ml
+  compare equally; a `db` line counts as 1 g however many pieces). A component can
+  be flagged **Allergén** (printed bold + underlined) and carry its own
+  **Összetevői** text (printed in parentheses; `==tej==` marks an allergen inside
+  it, `**bold**`, `__underline__`). The text of both documents is a sandboxed
+  **Jinja template** edited on Beállítások (`{{ ingredient_list }}`,
+  `{{ ingredient_table }}`, `{{ portions }}`, `{% if portions %}torta{% else
+  %}desszert{% endif %}`, …). The PDF reflects the form as it is on screen, unsaved
+  edits included.
 - **Components & temporal prices** — each component (ingredient / service /
   stock_item) has an append-only price history with non-overlapping validity
   windows. An offer is always priced with the price **effective on its pricing
@@ -158,7 +170,9 @@ releases that version instead of bumping the patch.
 ## Route map
 
 UI (HTML, HTMX partials): `/offers`, `/schedule`, `/customers`, `/components`,
-`/recipes`, `/inventory`, `/groups`, `/stats`, `/settings` (export/import).
+`/recipes`, `/inventory`, `/groups`, `/stats`, `/settings` (export/import, document
+templates). PDFs: `POST /offers/label.pdf`, `POST /offers/production-sheet.pdf`
+(submitted by the offer form).
 Ops: `/healthz`, `/readyz`, `/metrics`. Machine (tokenized, Authentik-skipped):
 `GET /calendar/{token}/offers.ics`. API: `POST /api/intake/offers` (bearer token).
 

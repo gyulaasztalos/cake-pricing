@@ -47,7 +47,15 @@
                   {% if o.sponge %}<span class="cp-cal-meta">· {{ o.sponge }}</span>{% endif %}
                   {% if o.flavor %}<span class="cp-cal-meta">· {{ o.flavor }}</span>{% endif %}
                   <span class="cp-badge cp-cal-status cp-status-{{ o.status }}">{{ t('offers.status.' ~ o.status) }}</span>
-                  <span class="cp-cal-price">{{ o.final_price | huf }}</span>
+                  {# Unpaid: the final price. Paid (partly or fully): what came in,
+                     "paid / final" while short, plus the method(s) — see
+                     calendar.money_line. #}
+                  {% set mo = money(o) %}
+                  <span class="cp-cal-price cp-cal-price--{{ mo.state }}"
+                        {% if mo.state != 'unpaid' %}title="{{ t('offers.paid') }}"{% endif %}>
+                    {{- mo.text -}}
+                    {% if mo.methods %} <span class="cp-cal-paymethod">· {{ mo.methods }}</span>{% endif -%}
+                  </span>
                 </a>
               {% endfor %}
             {% else %}

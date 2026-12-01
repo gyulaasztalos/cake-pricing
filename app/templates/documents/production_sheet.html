@@ -1,0 +1,32 @@
+<!doctype html>
+{# Gyártmánylap — an A4 production sheet rendered by WeasyPrint. `body` is
+   already-safe HTML (app/services/markup.py); the ingredient table arrives as
+   one column per group. No external resource: the renderer refuses every fetch. #}
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<title>Gyártmánylap</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  body {
+    margin: 0;
+    font-family: "DejaVu Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 11pt;
+    line-height: 1.4;
+    color: #000;
+  }
+  p { margin: 0 0 .8em; }
+  table.ingredients { border-collapse: collapse; width: 100%; margin: 0 0 1em; }
+  table.ingredients th,
+  table.ingredients td {
+    border: 1px solid #555;
+    padding: .25em .5em;
+    text-align: left;
+    vertical-align: top;
+  }
+  table.ingredients th { background: #eee; }
+  table.ingredients tr { page-break-inside: avoid; }
+</style>
+</head>
+<body>{{ body }}</body>
+</html>

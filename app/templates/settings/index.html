@@ -30,6 +30,55 @@
   </form>
 </article>
 
+<article id="documents">
+  <header><strong>{{ t('settings.documents') }}</strong></header>
+  <p class="cp-muted">{{ t('settings.documents_hint') }}</p>
+  {% set errs = document_errors | default({}) %}
+  <form method="post" action="/settings/documents">
+    <fieldset>
+      <legend>{{ t('settings.label_size') }}</legend>
+      <div class="cp-label-size">
+        <label>{{ t('settings.label_width_mm') }}
+          <input type="number" min="20" max="300" step="1" name="label_width_mm" required
+                 value="{{ label_width_mm }}" {{ 'aria-invalid=true' if errs.label_width_mm }}>
+          {% if errs.label_width_mm %}<small>{{ errs.label_width_mm }}</small>{% endif %}
+        </label>
+        <label>{{ t('settings.label_height_mm') }}
+          <input type="number" min="20" max="300" step="1" name="label_height_mm" required
+                 value="{{ label_height_mm }}" {{ 'aria-invalid=true' if errs.label_height_mm }}>
+          {% if errs.label_height_mm %}<small>{{ errs.label_height_mm }}</small>{% endif %}
+        </label>
+      </div>
+    </fieldset>
+
+    <label>{{ t('settings.label_template') }}
+      <textarea name="label_template" rows="10" class="cp-template" spellcheck="false"
+                {{ 'aria-invalid=true' if errs.label_template }}>{{ label_template }}</textarea>
+      {% if errs.label_template %}<small>{{ errs.label_template }}</small>{% endif %}
+    </label>
+    <label>{{ t('settings.production_sheet_template') }}
+      <textarea name="production_sheet_template" rows="16" class="cp-template" spellcheck="false"
+                {{ 'aria-invalid=true' if errs.production_sheet_template }}>{{ production_sheet_template }}</textarea>
+      {% if errs.production_sheet_template %}<small>{{ errs.production_sheet_template }}</small>{% endif %}
+    </label>
+    <small class="cp-muted">{{ t('settings.template_reset_hint') }}</small>
+
+    {# Reference card for the chef: every variable, filter and markup marker the
+       templates understand (documents.build_context / markup.py). #}
+    <details class="cp-template-help">
+      <summary>{{ t('settings.template_help') }}</summary>
+      <table>
+        <tbody>
+          {% for code, key in template_help %}
+          <tr><td><code>{{ code }}</code></td><td>{{ t('settings.template_var.' ~ key) }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+    <button type="submit">{{ t('action.save') }}</button>
+  </form>
+</article>
+
 <article>
   <header><strong>{{ t('calendar.subscribe') }}</strong></header>
   {% if calendar_feed_url %}

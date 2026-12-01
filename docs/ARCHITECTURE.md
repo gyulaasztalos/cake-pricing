@@ -49,7 +49,9 @@ app/
     recipes.py       Recipes (reusable line sets) — /recipes.
     inventory.py     Stock list, receive deliveries, corrections.
     stats.py         /stats dashboard (KPIs + charts).
-    settings.py      JSON export/import (portability).
+    settings.py      JSON export/import (portability), default profit %,
+                     Címke/Gyártmánylap templates + sticker size.
+    documents.py     POST /offers/label.pdf + /offers/production-sheet.pdf.
     intake.py        POST /api/intake/offers — the one external write path.
     _helpers.py      see_other() (commit-before-redirect), get_or_404().
     calendar.py      /schedule month view + the tokenized .ics feed.
@@ -62,6 +64,9 @@ app/
     price_sync.py    XLSX download/parse + temporal price reconciliation.
     mailer.py        SMTP send of the price-change report e-mail.
     portability.py   Export/import serialization.
+    documents.py     Címke/Gyártmánylap: ingredient ordering, sandboxed Jinja,
+                     WeasyPrint PDF (no URL fetching).
+    markup.py        The chef's ==allergen== / **bold** / __underline__ → safe HTML.
   jobs/price_sync.py Daily CronJob entrypoint (python -m app.jobs.price_sync).
   metrics.py         Custom /metrics gauge: last price-sync success (per scrape).
 schema.sql           Annotated DDL: tables, constraints, and the cost/stock views.
@@ -79,7 +84,7 @@ quantities/multipliers `Numeric(12,3)`.
 | Table | Role | Notes |
 |-------|------|-------|
 | `groups` | Offer/catalog sections | `sort_order` drives display order |
-| `components` | Priced building blocks | `type ∈ {ingredient, service, stock_item}`; optional `product_id` (Termék azonosító) + `price_missing_at` (sync warning) |
+| `components` | Priced building blocks | `type ∈ {ingredient, service, stock_item}`; optional `product_id` (Termék azonosító) + `price_missing_at` (sync warning); `allergen` + `sub_ingredients` for the Címke/Gyártmánylap (§9a) |
 | `component_prices` | **Temporal, append-only** price history | half-open `[effective_date, expiration_date)`; a GiST **EXCLUDE** constraint forbids overlapping windows per component |
 | `customers` | People/orgs | `anonymized_at` scrubs identity after the retention window |
 | `offers` | The core entity | see lifecycle below |
@@ -272,6 +277,42 @@ paths (PLANNING §Calendar):
   (UID `offer-<id>`), RFC 5545 escaping/CRLF/**octet-based folding** (Hungarian
   accents are 2 bytes). Deadlines are bucketed by their **Europe/Budapest** date
   (stored UTC). Rejected offers are excluded. Subscription URL lives on Beállítások.
+- **Money on the calendar** (`calendar.money_line`, used by both the month view and
+  the feed description): nothing paid → the **final price** (still to collect);
+  partly paid → **"paid / final"** + the method(s); fully paid (or unquoted) → the
+  **paid amount** + method(s), each method once in first-used order
+  ("Utalás + Készpénz"). Payments are eager-loaded with the offers (no N+1).
+
+## 9a. Címke & Gyártmánylap (PDF documents)
+
+[`services/documents.py`](../app/services/documents.py) +
+[`services/markup.py`](../app/services/markup.py) +
+[`routers/documents.py`](../app/routers/documents.py). Two buttons under the offer
+form **submit the form** (`formaction` + `formtarget=_blank`, `formnovalidate`) to
+`POST /offers/label.pdf` / `/offers/production-sheet.pdf`, so the PDF matches the
+screen, unsaved edits included; nothing is written. They sit AFTER Save in the DOM
+because Enter in a field fires the form's *first* submit button.
+
+1. **Collect** only `type='ingredient'` (Alapanyag) lines; sort descending by
+   amount — g and ml equal (kg/l ×1000), any other unit (`db`) weighs **1 g
+   regardless of count** (owner's rule). The label merges a component used twice;
+   the sheet keeps one column per **component group** (by `sort_order`).
+2. **Render** the chef's template (`app_settings.label_template` /
+   `production_sheet_template`; NULL = the built-in default, so improving the
+   default reaches uncustomised installs) in an **`ImmutableSandboxedEnvironment`**,
+   autoescape off, `trim_blocks` off (an inline `{% endif %}` at a line end must not
+   eat the paragraph break). Only plain values/dataclasses go in — never ORM
+   objects. Any error (syntax at save → 422 on Beállítások; runtime → 422 page in
+   the new tab) is a `DocumentTemplateError`, never a 500.
+3. **Escape, then markup**: the whole rendered text is HTML-escaped and only then
+   are `==x==` (bold+underline = allergen), `**x**`, `__x__` turned into tags, so no
+   input (component names, intake-supplied themes, the template) can inject HTML.
+   The ingredient table is the one HTML block: it travels as a random per-render
+   token and is substituted last.
+4. **PDF** with WeasyPrint and a `URLFetcher(allowed_protocols=())` — nothing is
+   ever fetched (no SSRF, no `file://` reads). The sticker retries 10 → 4 pt until
+   it fits ONE page of the configured size (`label_width_mm/height_mm`, 20–300,
+   CHECK-constrained). The runtime image installs Pango + DejaVu fonts for this.
 
 ## 10. Daily price sync (automatic price update)
 

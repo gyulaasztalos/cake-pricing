@@ -1,0 +1,405 @@
+"""Címke / Gyártmánylap: markup, ordering, sandboxed templates, PDFs, Settings."""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+from decimal import Decimal
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services import documents as doc
+from app.services import markup
+
+client = TestClient(app)
+
+needs_db = pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="requires DATABASE_URL")
+
+TODAY = dt.date(2026, 12, 1)
+
+
+def _ing(name, unit, amount, *, allergen=False, subs=None, cid=1):
+    return doc.Ingredient(
+        component_id=cid,
+        name=name,
+        unit=unit,
+        amount=Decimal(amount),
+        allergen=allergen,
+        sub_ingredients=subs,
+    )
+
+
+# --- markup -------------------------------------------------------------------
+
+
+def test_markup_renders_the_three_markers():
+    assert markup.inline("==tej==") == "<b><u>tej</u></b>"
+    assert markup.inline("**vaj**") == "<b>vaj</b>"
+    assert markup.inline("__helyben__") == "<u>helyben</u>"
+    # Allergen marker inside a sub-ingredient list, nested parentheses kept.
+    out = markup.inline("tejszín, ==tej== (E407), víz")
+    assert out == "tejszín, <b><u>tej</u></b> (E407), víz"
+
+
+def test_markup_escapes_everything_first():
+    # A customer-typed theme arrives through intake: it must never become a tag.
+    out = markup.inline('<img src="http://x/">**<script>**')
+    assert "<img" not in out and "<script>" not in out
+    assert "&lt;img" in out and "<b>&lt;script&gt;</b>" in out
+
+
+def test_markup_needs_hugging_markers_and_never_spans_lines():
+    assert markup.inline("2 ** 3 ** 4") == "2 ** 3 ** 4"
+    assert "<b>" not in markup.blocks("**eleje\nvége**")
+    assert markup.inline("a == b") == "a == b"
+
+
+def test_blocks_make_paragraphs_and_swap_the_table_token():
+    token = "\x1bTOK\x1b"  # noqa: S105 — a placeholder, not a secret
+    html = markup.blocks("A\nB\n\n" + token + "\n\nC " + token, {token: markup.Markup("<t/>")})
+    assert html == "<p>A<br>B</p>\n<t/>\n<p>C <t/></p>"
+
+
+# --- ordering -----------------------------------------------------------------
+
+
+def test_g_and_ml_compare_equally_and_a_db_line_weighs_one_gram():
+    items = doc._sorted(
+        [
+            _ing("tojás", "db", "7"),  # 7 pieces still count as 1 g
+            _ing("tejszín", "ml", "250"),
+            _ing("cukor", "g", "140"),
+            _ing("vanília", "g", "2"),
+            _ing("mascarpone", "g", "250"),
+        ]
+    )
+    assert [i.name for i in items] == ["mascarpone", "tejszín", "cukor", "vanília", "tojás"]
+
+
+def test_ingredient_text_marks_allergens_and_appends_sub_ingredients():
+    egg = _ing("tojás", "db", "7", allergen=True)
+    masc = _ing("mascarpone", "g", "250", subs="tejszín, ==tej==, E234")
+    assert egg.text == "==tojás=="
+    assert masc.text == "mascarpone (tejszín, ==tej==, E234)"
+    assert masc.line == "250 g mascarpone (tejszín, ==tej==, E234)"
+    assert _ing("só", "g", "2.5").line == "2,5 g só"  # Hungarian decimal comma
+
+
+def test_allergen_names_collects_flags_and_marked_sub_ingredients():
+    items = [
+        _ing("búzaliszt", "g", "140", allergen=True),
+        _ing("mascarpone", "g", "250", subs="tejszín (==tej==), ==Tej==, víz"),
+    ]
+    assert doc.allergen_names(items) == ["búzaliszt", "tej"]
+
+
+# --- templates ----------------------------------------------------------------
+
+
+def _body(source, *, portions=None, items=None, groups=None, **facts):
+    items = doc._sorted(items or [])  # as collect() hands them over
+    return doc.render_body(
+        source,
+        doc.OfferFacts(portions=portions, **facts),
+        items,
+        groups or [],
+        today=TODAY,
+    )
+
+
+def test_default_label_says_torta_with_portions_and_desszert_without():
+    items = [_ing("tojás", "db", "2", allergen=True), _ing("liszt", "g", "100")]
+    with_slices = _body(doc.DEFAULT_LABEL_TEMPLATE, portions=12, flavor="citrom", items=items)
+    assert "<b>Citrom torta</b> (12 szeletes)" in with_slices
+    # Sorted (liszt 100 g before the 1-g egg line), allergen bold + underlined.
+    assert "liszt, <b><u>tojás</u></b>" in with_slices
+    # Due date absent → today + 3 days.
+    assert "2026-12-04" in with_slices
+
+    no_slices = _body(doc.DEFAULT_LABEL_TEMPLATE, flavor="citrom", items=items)
+    assert "<b>Citrom desszert</b>" in no_slices and "szeletes" not in no_slices
+
+
+def test_template_values_are_escaped_after_rendering():
+    html = _body("{{ theme }}", theme="<script>alert(1)</script>")
+    assert "<script>" not in html and "&lt;script&gt;" in html
+
+
+def test_production_sheet_table_has_one_column_per_group():
+    groups = [
+        doc.IngredientGroup("Piskóta", [_ing("liszt", "g", "140"), _ing("tojás", "db", "7")]),
+        doc.IngredientGroup("Töltelék", [_ing("mascarpone", "g", "250", subs="==tej==")]),
+    ]
+    html = _body(doc.DEFAULT_PRODUCTION_SHEET_TEMPLATE, portions=16, flavor="citrom", groups=groups)
+    assert "<th>Piskóta</th><th>Töltelék</th>" in html
+    assert "<td>140 g liszt</td><td>250 g mascarpone (<b><u>tej</u></b>)</td>" in html
+    assert "<td>7 db tojás</td><td></td>" in html
+    assert "<u>helyben átvétel</u>" in html
+    # The table is a block of its own, never nested in a <p>.
+    assert "<p><table" not in html
+
+
+def test_sandbox_blocks_python_internals():
+    with pytest.raises(doc.DocumentTemplateError):
+        _body("{{ ''.__class__.__mro__[1].__subclasses__() }}")
+    with pytest.raises(doc.DocumentTemplateError):
+        _body("{{ ingredients.append(1) }}", items=[_ing("x", "g", "1")])
+
+
+def test_validate_template_reports_the_line_of_a_syntax_error():
+    with pytest.raises(doc.DocumentTemplateError, match="2. sor"):
+        doc.validate_template("ok\n{% if %}")
+    with pytest.raises(doc.DocumentTemplateError):
+        doc.validate_template("x" * (doc.MAX_TEMPLATE_LENGTH + 1))
+    doc.validate_template(doc.DEFAULT_LABEL_TEMPLATE)
+    doc.validate_template(doc.DEFAULT_PRODUCTION_SHEET_TEMPLATE)
+
+
+def test_a_misspelt_variable_prints_nothing_instead_of_failing():
+    assert _body("A{{ ingredeint_list }}B") == "<p>AB</p>"
+
+
+def test_runtime_errors_in_a_template_are_template_errors():
+    with pytest.raises(doc.DocumentTemplateError):
+        _body("{{ 1 / 0 }}")
+    with pytest.raises(doc.DocumentTemplateError):
+        _body("{{ today | add_days('x') }}")
+
+
+def test_an_inline_condition_at_a_line_end_keeps_the_paragraph_break():
+    html = _body("A{% if portions %} torta{% endif %}\n\nB", portions=8)
+    assert html == "<p>A torta</p>\n<p>B</p>"
+
+
+# --- PDF ----------------------------------------------------------------------
+
+
+def test_label_shrinks_its_font_until_it_fits_one_page():
+    tried: list[float] = []
+
+    def page(size: float) -> str:
+        tried.append(size)
+        return (
+            "<style>@page{size:40mm 30mm;margin:2mm}</style>"
+            f"<body style='font-size:{size}pt'>" + "liszt, " * 60 + "</body>"
+        )
+
+    pdf = doc.html_to_single_page_pdf(page, [10.0, 8.0, 6.0, 4.0, 2.0])
+    assert pdf.startswith(b"%PDF")
+    assert tried[0] == 10.0 and len(tried) > 1  # it really had to shrink
+
+    tried.clear()
+    doc.html_to_single_page_pdf(page, [2.0])
+    assert tried == [2.0]
+
+
+def test_pdf_renderer_fetches_nothing(monkeypatch):
+    import urllib.request
+
+    def boom(*a, **k):  # pragma: no cover - the point is that it is never called
+        raise AssertionError("WeasyPrint tried to fetch a URL")
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", boom)
+    pdf = doc.html_to_pdf(
+        '<img src="http://169.254.169.254/latest"><link rel=stylesheet href="file:///etc/passwd">'
+    )
+    assert pdf.startswith(b"%PDF")
+
+
+# --- DB-backed ----------------------------------------------------------------
+
+
+def _component(session, name, group, unit, *, ctype="ingredient", allergen=False, subs=None):
+    from app.models import Component, Group
+
+    gid = session.query(Group).filter_by(name=group).one().id
+    c = Component(
+        name=name,
+        group_id=gid,
+        unit=unit,
+        type=ctype,
+        allergen=allergen,
+        sub_ingredients=subs,
+    )
+    session.add(c)
+    session.commit()
+    return c.id
+
+
+@pytest.fixture
+def session():
+    from app.db import SessionLocal
+
+    s = SessionLocal()
+    try:
+        yield s
+    finally:
+        s.rollback()
+        s.close()
+
+
+@needs_db
+def test_collect_keeps_only_alapanyag_merges_groups_and_orders(clean_db, session):
+    sugar = _component(session, "kristálycukor", "Piskóta", "g")
+    egg = _component(session, "tojás", "Piskóta", "db", allergen=True)
+    cream = _component(session, "tejszín", "Töltelék", "ml", allergen=True)
+    labour = _component(session, "Munkadíj", "Alap", "db", ctype="service")
+    box = _component(session, "Doboz", "Doboz", "db", ctype="stock_item")
+
+    merged, groups = doc.collect(
+        session,
+        [
+            (sugar, Decimal(140)),
+            (egg, Decimal(7)),
+            (cream, Decimal(250)),
+            (sugar, Decimal(100)),  # the filling's sugar
+            (labour, Decimal(3)),
+            (box, Decimal(1)),
+            (egg, Decimal(0)),  # an empty line is ignored
+        ],
+    )
+    assert [(i.name, i.amount) for i in merged] == [
+        ("tejszín", 250),
+        ("kristálycukor", 240),  # merged for the label
+        ("tojás", 7),
+    ]
+    assert [g.name for g in groups] == ["Piskóta", "Töltelék"]  # sort_order, no Alap/Doboz
+    assert [i.name for i in groups[0].ingredients] == ["kristálycukor", "tojás"]
+
+
+def _offer_form(session, **extra):
+    from app.models import Customer
+
+    cust = Customer(name="Kiss Anna")
+    session.add(cust)
+    session.commit()
+    egg = _component(session, "tojás", "Piskóta", "db", allergen=True)
+    masc = _component(session, "mascarpone", "Töltelék", "g", subs="tejszín, ==tej==")
+    return {
+        "customer_id": str(cust.id),
+        "flavor": "citrom",
+        "portions": "16",
+        "due_date": "2026-12-24",
+        "component_id": [str(egg), str(masc)],
+        "amount": ["7", "250"],
+        **extra,
+    }
+
+
+@needs_db
+def test_label_and_production_sheet_endpoints_return_inline_pdfs(clean_db, session):
+    form = _offer_form(session)
+    for url in ("/offers/label.pdf", "/offers/production-sheet.pdf"):
+        r = client.post(url, data=form)
+        assert r.status_code == 200, r.text
+        assert r.headers["content-type"] == "application/pdf"
+        assert r.headers["content-disposition"].startswith("inline;")
+        assert r.content.startswith(b"%PDF")
+
+
+@needs_db
+def test_a_broken_saved_template_shows_an_error_page_not_a_500(clean_db, session):
+    from app.models import AppSettings
+
+    row = session.get(AppSettings, 1)
+    row.label_template = "{{ portions | add_days('x') }}"
+    session.commit()
+    r = client.post("/offers/label.pdf", data=_offer_form(session))
+    assert r.status_code == 422
+    assert "Sablonhiba" in r.text and "/settings#documents" in r.text
+
+
+@needs_db
+def test_settings_saves_templates_and_size(clean_db, session):
+    from app.models import AppSettings
+
+    r = client.post(
+        "/settings/documents",
+        data={
+            "label_template": "Saját {{ ingredient_list }}",
+            "production_sheet_template": doc.DEFAULT_PRODUCTION_SHEET_TEMPLATE.replace(
+                "\n", "\r\n"
+            ),  # unchanged (browser line endings) → stays on the default
+            "label_width_mm": "60",
+            "label_height_mm": "40",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    session.expire_all()
+    row = session.get(AppSettings, 1)
+    assert row.label_template == "Saját {{ ingredient_list }}\n"
+    assert row.production_sheet_template is None
+    assert (row.label_width_mm, row.label_height_mm) == (60, 40)
+    page = client.get("/settings").text
+    assert "Saját {{ ingredient_list }}" in page
+
+
+@needs_db
+def test_settings_refuses_a_broken_template_and_keeps_the_text(clean_db, session):
+    from app.models import AppSettings
+
+    r = client.post(
+        "/settings/documents",
+        data={
+            "label_template": "{% if portions %}torta",
+            "production_sheet_template": "",
+            "label_width_mm": "10",
+            "label_height_mm": "70",
+        },
+    )
+    assert r.status_code == 422
+    assert "Sablonhiba" in r.text
+    assert "{% if portions %}torta" in r.text  # the chef's text is not lost
+    assert "20 és 300 mm" in r.text
+    session.expire_all()
+    assert session.get(AppSettings, 1).label_template is None
+
+
+@needs_db
+def test_component_form_saves_allergen_and_sub_ingredients(clean_db, session):
+    from app.models import Component, Group
+
+    gid = session.query(Group).filter_by(name="Töltelék").one().id
+    r = client.post(
+        "/components",
+        data={
+            "name": "mascarpone",
+            "group_id": str(gid),
+            "unit": "g",
+            "type": "ingredient",
+            "active": "true",
+            "allergen": "true",
+            "sub_ingredients": "tejszín,\n==tej==,  víz",
+            "base_amount": "250",
+            "base_price": "900",
+        },
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    comp = session.query(Component).filter_by(name="mascarpone").one()
+    assert comp.allergen is True
+    assert comp.sub_ingredients == "tejszín, ==tej==, víz"  # one line: it goes in (…)
+
+    r = client.post(
+        f"/components/{comp.id}",
+        data={"name": "mascarpone", "group_id": str(gid), "unit": "g", "sub_ingredients": " "},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    session.expire_all()
+    comp = session.get(Component, comp.id)
+    assert comp.allergen is False and comp.sub_ingredients is None
+
+
+@needs_db
+def test_offer_form_has_both_buttons_after_save(clean_db):
+    html = client.get("/offers/new").text
+    save = html.index('<button type="submit">')
+    label = html.index('formaction="/offers/label.pdf"')
+    sheet = html.index('formaction="/offers/production-sheet.pdf"')
+    # Enter in a field submits via the FIRST submit button — it must be Save.
+    assert save < label < sheet
+    assert html.count('formtarget="_blank"') == 2

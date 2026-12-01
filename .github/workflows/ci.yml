@@ -58,6 +58,14 @@ jobs:
       - name: Install Playwright Chromium
         run: uv run playwright install --with-deps chromium
 
+      - name: Install WeasyPrint system libraries
+        # Pango + a Hungarian-capable font for the Címke / Gyártmánylap PDF tests —
+        # the same packages the runtime image installs (see Dockerfile).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
+
       - name: Migrate (alembic)
         run: uv run alembic upgrade head
 
