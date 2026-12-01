@@ -103,6 +103,12 @@ class Component(Base):
     # Set by the sync job when a product_id was configured but NOT found in the
     # latest file; cleared (NULL) when found. Drives the warning icon in the UI.
     price_missing_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Allergén: printed bold + underlined on the Címke / Gyártmánylap (0010).
+    allergen: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # The ingredient's OWN ingredients, copied from the manufacturer's label
+    # (mascarpone → "tejszín, víz, …"). Lightweight markup (app/services/markup.py)
+    # marks allergens inside it; printed in parentheses after the ingredient.
+    sub_ingredients: Mapped[str | None] = mapped_column(Text)
     entry_date: Mapped[dt.datetime] = _entry_date()
     update_date: Mapped[dt.datetime] = _update_date()
 
@@ -368,15 +374,29 @@ class AppSettings(Base):
     """One row (id=1) for chef-editable settings that must survive a redeploy.
 
     Env vars stay the deployment-level defaults; this table is what the Beállítások
-    page writes. Only `default_profit_pct` so far: the business profit % used to
-    prefill a NEW offer's price. Changing it never affects existing offers — their
-    % is DERIVED from the price they already have, not stored.
+    page writes: `default_profit_pct` (the business profit % used to prefill a NEW
+    offer's price — changing it never affects existing offers, whose % is DERIVED
+    from the price they already have), plus the Címke / Gyártmánylap templates and
+    the sticker size.
     """
 
     __tablename__ = "app_settings"
 
+    __table_args__ = (
+        CheckConstraint(
+            "label_width_mm BETWEEN 20 AND 300 AND label_height_mm BETWEEN 20 AND 300",
+            name="app_settings_label_size_check",
+        ),
+    )
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     default_profit_pct: Mapped[Decimal] = mapped_column(Numeric(7, 2), nullable=False)
+    # Címke / Gyártmánylap Jinja templates (sandboxed). NULL = the built-in default
+    # in app/services/documents.py, so an uncustomised install follows its updates.
+    label_template: Mapped[str | None] = mapped_column(Text)
+    production_sheet_template: Mapped[str | None] = mapped_column(Text)
+    label_width_mm: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("100"))
+    label_height_mm: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("70"))
     update_date: Mapped[dt.datetime] = _update_date()
 
 

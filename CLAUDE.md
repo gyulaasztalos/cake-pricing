@@ -251,6 +251,19 @@ hang.
   why stats can group them by value. Adding another such field = column + migration,
   `IntakeOffer` field, offer-form input, list/calendar display, and a `_top()` call
   in `stats.py` (mirror `sponge`, added 2026-07-26, for the full checklist).
+- **Címke / Gyártmánylap PDFs: escape FIRST, then markup.** The chef's template is
+  rendered in a sandboxed Jinja env with autoescape OFF, then
+  `markup.blocks()` HTML-escapes everything and only then turns `==x==` /
+  `**x**` / `__x__` into tags. Never pass pre-built HTML through the template
+  (the ingredient table goes in as a random token, substituted last), never hand
+  it an ORM object, and keep WeasyPrint on `URLFetcher(allowed_protocols=())`.
+  Ordering: only `type='ingredient'`, g = ml, a `db` line weighs 1 g. Template
+  columns are NULL = built-in default (`documents.DEFAULT_*`). The two PDF
+  buttons must stay AFTER Save in the form (Enter fires the first submit button).
+  The runtime image needs Pango + a font (`Dockerfile`, and the CI apt step).
+- **Calendar money**: unpaid → final price; partly paid → "paid / final" +
+  method(s); fully paid → paid + method(s) (`calendar.money_line`, shared by the
+  month view and the .ics description).
 - **i18n**: user-facing strings via `t()`; add to the Hungarian catalog.
 - **CI parity** with cake-order (Postgres service + `alembic upgrade head`), plus
   Playwright Chromium.

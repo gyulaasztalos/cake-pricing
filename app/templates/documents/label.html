@@ -1,0 +1,27 @@
+<!doctype html>
+{# Címke (sticker) — rendered by WeasyPrint, never shown in the browser. The page
+   is exactly the configured sticker size; documents.py retries with a smaller
+   font_size until the text fits on ONE page. `body` is already-safe HTML built by
+   app/services/markup.py. No external resource of any kind: the PDF renderer
+   refuses every fetch. #}
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<title>Címke</title>
+<style>
+  @page { size: {{ width }}mm {{ height }}mm; margin: 3mm; }
+  body {
+    margin: 0;
+    font-family: "DejaVu Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: {{ font_size }}pt;
+    line-height: 1.25;
+    color: #000;
+  }
+  p { margin: 0 0 .4em; }
+  p:last-child { margin-bottom: 0; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: 0 .3em .1em 0; }
+</style>
+</head>
+<body>{{ body }}</body>
+</html>

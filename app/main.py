@@ -18,6 +18,7 @@ from app.routers import (
     calendar,
     components,
     customers,
+    documents,
     groups,
     intake,
     inventory,
@@ -59,6 +60,7 @@ for router in (
     settings,
     stats,
     intake,
+    documents,
 ):
     app.include_router(router.router)
 

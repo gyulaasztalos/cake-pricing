@@ -46,6 +46,9 @@ CREATE TABLE components (
                  CHECK (type IN ('ingredient', 'service', 'stock_item')),
     active       BOOLEAN     NOT NULL DEFAULT true,
     notes        TEXT,
+    allergen     BOOLEAN     NOT NULL DEFAULT false, -- bold+underlined on Címke/Gyártmánylap
+    sub_ingredients TEXT,                         -- the ingredient's own ingredients
+                                                  -- (markup: ==allergen==), in parens
     entry_date   TIMESTAMPTZ NOT NULL DEFAULT now(),
     update_date  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -125,11 +128,19 @@ CREATE TABLE offers (
 -- APP_SETTINGS — one row (id=1) of chef-editable settings (Beállítások).
 -- default_profit_pct only PREFILLS a new offer; the profit % of an existing offer
 -- is DERIVED (final_price / calculated_price - 1), never stored.
+-- label_template / production_sheet_template: sandboxed Jinja for the Címke and
+-- Gyártmánylap PDFs; NULL = the built-in default (app/services/documents.py).
 -- ---------------------------------------------------------------------------
 CREATE TABLE app_settings (
     id                  INTEGER     PRIMARY KEY,          -- always 1
     default_profit_pct  NUMERIC(7,2) NOT NULL,
-    update_date         TIMESTAMPTZ NOT NULL DEFAULT now()
+    label_template      TEXT,
+    production_sheet_template TEXT,
+    label_width_mm      INTEGER     NOT NULL DEFAULT 100,
+    label_height_mm     INTEGER     NOT NULL DEFAULT 70,
+    update_date         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT app_settings_label_size_check
+        CHECK (label_width_mm BETWEEN 20 AND 300 AND label_height_mm BETWEEN 20 AND 300)
 );
 
 CREATE INDEX idx_offers_customer ON offers (customer_id);

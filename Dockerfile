@@ -40,6 +40,13 @@ ENV PATH="/app/.venv/bin:$PATH" \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8
 
+# WeasyPrint (Címke / Gyártmánylap PDFs) renders through Pango, and needs a font
+# with the Hungarian accents (ő, ű). Runtime libraries only — no compiler.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd -g $USER_GID $USERNAME \
     && useradd -m -u $USER_UID -g $USER_GID -s /usr/sbin/nologin $USERNAME
 

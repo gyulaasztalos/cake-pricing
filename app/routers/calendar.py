@@ -93,6 +93,7 @@ def calendar_page(request: Request, ym: str = "", session: Session = Depends(get
         "today_ym": f"{today.year:04d}-{today.month:02d}",
         "is_current_month": (year, month) == (today.year, today.month),
         "weekday_short": WEEKDAY_SHORT,
+        "money": calendar_svc.money_line,
     }
     return templates.TemplateResponse(request, "calendar/index.html", ctx)
 

@@ -130,6 +130,12 @@ def quick_new_form(
     )
 
 
+def _sub_ingredients(raw: str) -> str | None:
+    """The "Összetevői" text on ONE line: it is printed inside parentheses after
+    the ingredient, so a pasted label's line breaks would only break the list."""
+    return " ".join(raw.split()) or None
+
+
 def _price_decimal(raw: str, *, allow_zero: bool) -> Decimal:
     """Parse a base amount/price in Hungarian notation (decimal comma accepted).
     422 on garbage, on a negative, or on a zero base_amount — matching the DB
@@ -180,6 +186,8 @@ def create_component(
     active: bool = Form(False),
     notes: str = Form(""),
     product_id: str = Form(""),
+    allergen: bool = Form(False),
+    sub_ingredients: str = Form(""),
     base_amount: str = Form(...),
     base_price: str = Form(...),
     return_to: str = Form(""),
@@ -195,6 +203,8 @@ def create_component(
         active=active,
         notes=notes.strip() or None,
         product_id=product_id.strip() or None,
+        allergen=allergen,
+        sub_ingredients=_sub_ingredients(sub_ingredients),
     )
     session.add(comp)
     session.flush()
@@ -212,10 +222,14 @@ def update_component(
     active: bool = Form(False),
     notes: str = Form(""),
     product_id: str = Form(""),
+    allergen: bool = Form(False),
+    sub_ingredients: str = Form(""),
     return_to: str = Form(""),
     session: Session = Depends(get_session),
 ):
     comp = get_or_404(session, Component, component_id)
+    comp.allergen = allergen
+    comp.sub_ingredients = _sub_ingredients(sub_ingredients)
     comp.name = name.strip()
     comp.group_id = group_id
     comp.unit = unit.strip()

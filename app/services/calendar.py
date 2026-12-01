@@ -42,7 +42,7 @@ def upcoming_offers(session: Session) -> list[Offer]:
     return list(
         session.scalars(
             select(Offer)
-            .options(selectinload(Offer.customer))
+            .options(selectinload(Offer.customer), selectinload(Offer.payments))
             .where(Offer.due_date.is_not(None), Offer.status.not_in(EXCLUDED_STATUSES))
             .order_by(Offer.due_date)
         )
@@ -91,7 +91,7 @@ def month_days(session: Session, year: int, month: int) -> list[CalendarDay]:
 
     rows = session.scalars(
         select(Offer)
-        .options(selectinload(Offer.customer))
+        .options(selectinload(Offer.customer), selectinload(Offer.payments))
         .where(
             Offer.due_date.is_not(None),
             Offer.due_date >= start_utc,
@@ -175,6 +175,36 @@ def _money(value: Decimal | None) -> str:
     return f"{int(round(float(value))):,}".replace(",", " ") + " Ft"
 
 
+def _number(value: Decimal) -> str:
+    """Whole forints with space thousands, no unit: the left side of "paid / final"."""
+    return _money(value).removesuffix(" Ft")
+
+
+@dataclass(frozen=True)
+class MoneyLine:
+    """What the calendar shows for an offer's money.
+
+    * nothing paid  → the final price (what is still to be collected)
+    * partly paid   → "paid / final" + the method(s) used so far
+    * fully paid    → the paid amount + the method(s); the quote no longer matters
+    """
+
+    text: str
+    methods: str  # "Utalás + Készpénz", "" when nothing is paid
+    state: str  # 'unpaid' | 'partial' | 'paid'
+
+
+def money_line(offer: Offer) -> MoneyLine:
+    paid = offer.paid
+    if paid is None or paid <= 0:
+        return MoneyLine(_money(offer.final_price), "", "unpaid")
+    # Each method once, in the order first used (a deposit by transfer, then cash).
+    methods = " + ".join(dict.fromkeys(t(f"payment.{p.method}") for p in offer.payments))
+    if offer.final_price is not None and paid < offer.final_price:
+        return MoneyLine(f"{_number(paid)} / {_money(offer.final_price)}", methods, "partial")
+    return MoneyLine(_money(paid), methods, "paid")
+
+
 def _summary(offer: Offer) -> str:
     """What shows on the calendar grid: who it's for, and what it is."""
     customer = offer.customer.name if offer.customer else "?"
@@ -192,6 +222,10 @@ def _description(offer: Offer) -> str:
         f"{t('offers.status')}: {t('offers.status.' + offer.status)}",
         f"{t('offers.final_price')}: {_money(offer.final_price)}",
     ]
+    money = money_line(offer)
+    if money.state != "unpaid":
+        methods = f" ({money.methods})" if money.methods else ""
+        lines.append(f"{t('offers.paid')}: {_money(offer.paid)}{methods}")
     return "\n".join(lines)
 
 

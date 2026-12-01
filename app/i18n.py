@@ -65,6 +65,14 @@ HU: dict[str, str] = {
     "components.base_price": "Alap ár",
     "components.effective": "érvényes",
     "components.now": "most",
+    "components.allergen": "Allergén",
+    "components.allergen_short": "Allergén",
+    "components.sub_ingredients": "Összetevői (összetett alapanyagnál)",
+    "components.sub_ingredients_placeholder": "pl. tejszín, víz, ==vaj==, stabilizátor (E407)",
+    "components.sub_ingredients_hint": (
+        "A gyártói címke összetevői; a címkén zárójelben jelenik meg. "
+        "Allergén: ==tej== (félkövér + aláhúzott), **félkövér**, __aláhúzott__."
+    ),
     "components.product_id": "Termék azonosító",
     "components.product_id_hint": "az árfigyelő termékkódja (opcionális)",
     "components.price_missing": (
@@ -181,9 +189,58 @@ HU: dict[str, str] = {
     "settings.default_profit_pct_hint": (
         "Az új ajánlatokon előre kitöltött üzleti nyereség. A meglévő ajánlatokat nem módosítja."
     ),
+    "settings.documents": "Címke és gyártmánylap",
+    "settings.documents_hint": (
+        "Az ajánlat alján lévő „Címke generálása” és „Gyártmánylap generálása” gomb "
+        "ezekből a sablonokból készít PDF-et. Csak az Alapanyag típusú összetevők "
+        "kerülnek bele, mennyiség szerint csökkenő sorrendben (g és ml egyenrangú, "
+        "a db-os tétel 1 g-nak számít)."
+    ),
+    "settings.label_size": "Címke mérete",
+    "settings.label_width_mm": "Szélesség (mm)",
+    "settings.label_height_mm": "Magasság (mm)",
+    "settings.label_size_error": "{lo} és {hi} mm közötti egész szám kell.",
+    "settings.label_template": "Címke sablon",
+    "settings.production_sheet_template": "Gyártmánylap sablon",
+    "settings.template_reset_hint": (
+        "Üresre törölve (vagy változatlanul) a beépített alapértelmezés marad érvényben."
+    ),
+    "settings.template_help": "Használható változók és jelölések",
+    "settings.template_var.ingredient_list": (
+        "Összetevők vesszővel, csökkenő sorrendben, allergének kiemelve, "
+        "az összetett összetevők összetevői zárójelben"
+    ),
+    "settings.template_var.ingredient_table": (
+        "Összetevők táblázatban, csoportonként egy oszlop (Piskóta | Töltelék …), "
+        "mennyiséggel — külön bekezdésbe írd"
+    ),
+    "settings.template_var.allergens": "Az allergének listája (ismétlés nélkül)",
+    "settings.template_var.portions": "Szelet szám (üres, ha nincs megadva)",
+    "settings.template_var.fields": "Íz, téma, piskóta",
+    "settings.template_var.customer": "Ügyfél neve",
+    "settings.template_var.dates": "Határidő, mai nap",
+    "settings.template_var.add_days": "Dátum + N nap (pl. fogyaszthatóság)",
+    "settings.template_var.ucfirst": "Nagy kezdőbetű",
+    "settings.template_var.condition": "Feltétel egy sorban",
+    "settings.template_var.if_block": "Feltételes blokk",
+    "settings.template_var.loops": "Ciklus a csoportokon / összetevőkön (i.name, i.line, i.text)",
+    "settings.template_var.mark_allergen": "Félkövér + aláhúzott (allergén)",
+    "settings.template_var.mark_bold": "Félkövér",
+    "settings.template_var.mark_underline": "Aláhúzott",
     "settings.about": "Névjegy",
     "settings.version": "Verzió",
     # calendar
+    "offers.generate_label": "Címke generálása",
+    "offers.generate_production_sheet": "Gyártmánylap generálása",
+    "documents.error_title": "Sablonhiba",
+    "documents.error": "Sablonhiba{where}: {detail}",
+    "documents.error_line": " ({line}. sor)",
+    "documents.template_too_long": "A sablon túl hosszú (max. {n} karakter).",
+    "documents.exponent_limit": "a kitevő legfeljebb {n} lehet",
+    "documents.repeat_limit": "az ismétlés eredménye legfeljebb {n} hosszú lehet",
+    "documents.error_hint": (
+        "A dokumentum nem készült el. Javítsd a sablont a Beállítások oldalon."
+    ),
     "calendar.title": "Naptár",
     "calendar.feed_name": "Anita Tortái — határidők",
     "calendar.prev_month": "Előző hónap",

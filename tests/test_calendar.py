@@ -213,3 +213,95 @@ def test_cancelled_offers_leave_the_calendar(clean_db, session):
     by_date = {d.date.day: d for d in calendar_svc.month_days(session, 2026, 7)}
     assert len(by_date[20].offers) == 1  # the live order is still there
     assert by_date[21].offers == []  # the cancelled one is gone
+
+
+# --- money: final price until paid, then paid amount + method(s) --------------
+
+
+def _offer_with_payments(final, *payments):
+    from app.models import Offer, OfferPayment
+
+    lines = [OfferPayment(method=m, amount=Decimal(a)) for m, a in payments]
+    paid = sum((line.amount for line in lines), Decimal(0)) if lines else None
+    return Offer(
+        final_price=Decimal(final) if final is not None else None, paid=paid, payments=lines
+    )
+
+
+def test_money_line_unpaid_shows_the_final_price():
+    m = calendar_svc.money_line(_offer_with_payments("45000"))
+    assert (m.text, m.methods, m.state) == ("45 000 Ft", "", "unpaid")
+
+
+def test_money_line_deposit_shows_paid_over_final_and_the_method():
+    m = calendar_svc.money_line(_offer_with_payments("45000", ("transfer", "20000")))
+    assert (m.text, m.methods, m.state) == ("20 000 / 45 000 Ft", "Utalás", "partial")
+
+
+def test_money_line_fully_paid_shows_paid_and_each_method_once():
+    m = calendar_svc.money_line(
+        _offer_with_payments(
+            "45000", ("transfer", "10000"), ("cash", "30000"), ("transfer", "5000")
+        )
+    )
+    assert (m.text, m.methods, m.state) == ("45 000 Ft", "Utalás + Készpénz", "paid")
+
+
+def test_money_line_overpaid_or_unquoted_counts_as_paid():
+    assert calendar_svc.money_line(_offer_with_payments("40000", ("cash", "42000"))).text == (
+        "42 000 Ft"
+    )
+    m = calendar_svc.money_line(_offer_with_payments(None, ("revolut", "15000")))
+    assert (m.text, m.methods, m.state) == ("15 000 Ft", "Revolut", "paid")
+
+
+def test_feed_description_omits_empty_method_parentheses():
+    # `paid` without loaded lines (data written outside _apply_payments).
+    offer = _offer_with_payments("45000")
+    offer.paid, offer.status = Decimal(20000), "deposit"
+    text = calendar_svc._description(offer)
+    assert "Fizetve: 20 000 Ft" in text and "()" not in text
+
+
+@pytestmark_db
+def test_month_view_and_feed_show_payments(clean_db, session):
+    from app.models import Customer, Offer, OfferPayment
+
+    cust = Customer(name="Fizető Ügyfél")
+    session.add(cust)
+    session.commit()
+    due = dt.datetime(2026, 8, 10, 12, 0, tzinfo=BKK)
+    session.add_all(
+        [
+            Offer(customer_id=cust.id, status="accepted", due_date=due, final_price=Decimal(31000)),
+            Offer(
+                customer_id=cust.id,
+                status="deposit",
+                due_date=due,
+                final_price=Decimal(45000),
+                paid=Decimal(20000),
+                payments=[OfferPayment(method="transfer", amount=Decimal(20000))],
+            ),
+            Offer(
+                customer_id=cust.id,
+                status="done",
+                due_date=due,
+                final_price=Decimal(52000),
+                paid=Decimal(52000),
+                payments=[
+                    OfferPayment(method="transfer", amount=Decimal(12000)),
+                    OfferPayment(method="cash", amount=Decimal(40000)),
+                ],
+            ),
+        ]
+    )
+    session.commit()
+
+    html = client.get("/schedule?ym=2026-08").text
+    assert "31 000 Ft" in html
+    assert "20 000 / 45 000 Ft" in html and "· Utalás" in html
+    assert "cp-cal-price--paid" in html and "Utalás + Készpénz" in html
+
+    body = calendar_svc.build_ics(session).replace("\r\n ", "")
+    assert "Fizetve: 20 000 Ft (Utalás)" in body
+    assert "Fizetve: 52 000 Ft (Utalás + Készpénz)" in body

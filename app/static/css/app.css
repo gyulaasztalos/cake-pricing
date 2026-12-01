@@ -287,6 +287,19 @@ form.cp-topbar > select[name="year"] { width: auto; }
   justify-content: center;
 }
 
+/* Címke / Gyártmánylap buttons under the offer form. Wraps so the pair never
+   escapes a phone viewport. */
+.cp-doc-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .75rem; }
+.cp-doc-actions > button { width: auto; margin: 0; display: inline-flex; align-items: center; gap: .35rem; }
+
+/* Beállítások: sticker size side by side, template textareas in a fixed font. */
+.cp-label-size { display: flex; flex-wrap: wrap; gap: 1rem; }
+.cp-label-size > label { flex: 0 1 10rem; }
+.cp-template { font-family: var(--pico-font-family-monospace); font-size: .85rem; }
+.cp-template-help { margin: .75rem 0; }
+.cp-template-help table { font-size: .85rem; }
+.cp-template-help code { white-space: pre-wrap; word-break: break-word; }
+
 /* ---- Calendar (Naptár) ---------------------------------------------------- */
 .cp-cal-nav { display: flex; align-items: center; gap: .5rem; }
 .cp-cal-nav a[role="button"] { padding: .25rem .5rem; margin: 0; }
@@ -345,6 +358,9 @@ form.cp-topbar > select[name="year"] { width: auto; }
 .cp-cal-meta { color: var(--pico-muted-color); font-size: .88rem; }
 .cp-cal-status { font-size: .7rem; }
 .cp-cal-price { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A fully paid order reads as settled (green); unpaid and deposit keep the text colour. */
+.cp-cal-price--paid { color: var(--pico-ins-color, #2e7d32); }
+.cp-cal-paymethod { color: var(--pico-muted-color); font-size: .85rem; }
 @media (max-width: 640px) {
   .cp-cal-price { margin-left: 0; }
   .cp-cal-month { min-width: 7rem; font-size: .95rem; }

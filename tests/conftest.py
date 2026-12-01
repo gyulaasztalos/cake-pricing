@@ -63,7 +63,10 @@ def _reset_db() -> None:
         s.execute(
             text(
                 "INSERT INTO app_settings (id, default_profit_pct) VALUES (1, :pct) "
-                "ON CONFLICT (id) DO UPDATE SET default_profit_pct = EXCLUDED.default_profit_pct"
+                "ON CONFLICT (id) DO UPDATE SET default_profit_pct = EXCLUDED.default_profit_pct, "
+                # Címke / Gyártmánylap (0010): back to the built-in defaults.
+                "label_template = NULL, production_sheet_template = NULL, "
+                "label_width_mm = 100, label_height_mm = 70"
             ),
             {"pct": app_settings.default_profit_pct},
         )

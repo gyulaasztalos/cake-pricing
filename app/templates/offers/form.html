@@ -154,6 +154,22 @@
     <a role="button" class="secondary" href="{{ return_to | default('/offers') }}">{{ t('action.cancel') }}</a>
     <button type="submit">{{ m.icon('save') }} {{ t('action.save') }}</button>
   </div>
+
+  {# Címke / Gyártmánylap: these SUBMIT this form to the PDF endpoints in a new tab,
+     so the document shows what is on screen, unsaved edits included (nothing is
+     saved). formnovalidate: a half-filled offer can still print. They come AFTER
+     Save in the DOM on purpose — Enter in a field triggers the form's FIRST submit
+     button, and that must stay Save, never a PDF. #}
+  <div class="cp-doc-actions">
+    <button type="submit" class="outline secondary" formaction="/offers/label.pdf"
+            formmethod="post" formtarget="_blank" formnovalidate data-doc="label">
+      {{ m.icon('tag') }} {{ t('offers.generate_label') }}
+    </button>
+    <button type="submit" class="outline secondary" formaction="/offers/production-sheet.pdf"
+            formmethod="post" formtarget="_blank" formnovalidate data-doc="production-sheet">
+      {{ m.icon('file-text') }} {{ t('offers.generate_production_sheet') }}
+    </button>
+  </div>
 </form>
 
 <dialog id="tpl-save-dialog">
