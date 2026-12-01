@@ -28,6 +28,8 @@ from app.routers._helpers import (
     decimal_hu,
     default_profit_pct,
     get_or_404,
+    parse_lines,
+    parse_portions,
     return_to,
     see_other,
     see_other_back,
@@ -142,27 +144,6 @@ def _apply_payments(offer: Offer, lines: list[tuple[str, Decimal]]) -> Decimal |
     """
     offer.payments = [OfferPayment(method=m, amount=a) for m, a in lines]
     return sum((a for _, a in lines), Decimal(0)) if lines else None
-
-
-def _parse_lines(component_ids: list[str], amounts: list[str]) -> list[tuple[int, Decimal]]:
-    """Zip the parallel form arrays into (component_id, amount) pairs.
-
-    Skips blank/invalid rows so a stray empty picker never breaks a save. A blank
-    amount counts as 0; a negative amount is dropped (the input has no native
-    min once it accepts commas, so guard it here).
-    """
-    pairs: list[tuple[int, Decimal]] = []
-    for cid, amt in zip(component_ids, amounts, strict=False):
-        if not cid:
-            continue
-        amount = Decimal("0") if not (amt or "").strip() else decimal_hu(amt)
-        if amount is None or amount < 0:
-            continue
-        try:
-            pairs.append((int(cid), amount))
-        except ValueError:
-            continue
-    return pairs
 
 
 # --- list --------------------------------------------------------------------
@@ -353,7 +334,7 @@ def recalc(
 ):
     """Live HTMX recalc of the grouped sections + totals while editing."""
     as_of = _parse_dt(entry_date)
-    pairs = _parse_lines(component_id, amount)
+    pairs = parse_lines(component_id, amount)
     group_vms, total = offer_svc.build_group_vms(session, pairs, as_of)
     return templates.TemplateResponse(
         request, "offers/_sections.html", _sections_ctx(session, group_vms, total)
@@ -384,7 +365,7 @@ def create_offer(
         theme=theme.strip() or None,
         sponge=sponge.strip() or None,
         flavor=flavor.strip() or None,
-        portions=_parse_portions(portions),
+        portions=parse_portions(portions),
         due_date=_parse_dt(due_date) if due_date else None,
         final_price=final_dec,
         notes=notes.strip() or None,
@@ -393,7 +374,7 @@ def create_offer(
     offer.status = _auto_status(offer.paid, final_dec, status)
     session.add(offer)
     session.flush()
-    offer_svc.save_offer_lines(session, offer, _parse_lines(component_id, amount))
+    offer_svc.save_offer_lines(session, offer, parse_lines(component_id, amount))
     return see_other_back(session, return_to, "/offers")
 
 
@@ -421,7 +402,7 @@ def update_offer(
     offer.theme = theme.strip() or None
     offer.sponge = sponge.strip() or None
     offer.flavor = flavor.strip() or None
-    offer.portions = _parse_portions(portions)
+    offer.portions = parse_portions(portions)
     offer.due_date = _parse_dt(due_date) if due_date else None
     offer.final_price = _parse_decimal(final_price)
     new_paid = _apply_payments(offer, _parse_payments(payment_method, payment_amount))
@@ -437,7 +418,7 @@ def update_offer(
     # one (§8a) — the chef's first save prices the offer as of that moment.
     if offer.entry_date is None:
         offer.entry_date = dt.datetime.now(dt.UTC)
-    offer_svc.save_offer_lines(session, offer, _parse_lines(component_id, amount))
+    offer_svc.save_offer_lines(session, offer, parse_lines(component_id, amount))
     return see_other_back(session, return_to, "/offers")
 
 
@@ -481,7 +462,7 @@ def apply_recipe(
     Returns the re-rendered sections fragment.
     """
     as_of = _parse_dt(entry_date)
-    pairs = _parse_lines(component_id, amount)
+    pairs = parse_lines(component_id, amount)
     items = session.scalars(
         select(RecipeItem).where(RecipeItem.recipe_id == recipe_id).order_by(RecipeItem.id)
     )
@@ -508,7 +489,7 @@ def save_as_recipe(
     JS uses to append the new recipe to the picker and close the dialog.
     """
     base_group_ids = set(session.scalars(select(Group.id).where(Group.name == BASE_GROUP_NAME)))
-    pairs = _parse_lines(component_id, amount)
+    pairs = parse_lines(component_id, amount)
     comp_group: dict[int, int] = (
         dict(
             session.execute(
@@ -558,16 +539,6 @@ def _parse_dt(value: str) -> dt.datetime:
 def _parse_decimal(value: str) -> Decimal | None:
     # Final price is entered the same way (accept a Hungarian comma + spaces).
     return decimal_hu(value)
-
-
-def _parse_portions(value: str) -> int | None:
-    """Slice count (Szelet) from the form: a positive int, else None. Optional
-    here — unlike the customer-facing form, the chef may leave it empty."""
-    try:
-        portions = int(value.strip())
-    except AttributeError, ValueError:
-        return None
-    return portions if 1 <= portions <= 500 else None
 
 
 def _iso_date_or_blank(value: str) -> str:

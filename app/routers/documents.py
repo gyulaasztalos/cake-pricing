@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_session
 from app.models import AppSettings, Customer
-from app.routers.offers import _parse_lines, _parse_portions
+from app.routers._helpers import parse_lines, parse_portions
 from app.services import documents as doc_svc
 from app.services.calendar import local_today
 from app.templating import templates
@@ -75,11 +75,11 @@ def _render(
         theme=form["theme"].strip() or None,
         flavor=form["flavor"].strip() or None,
         sponge=form["sponge"].strip() or None,
-        portions=_parse_portions(form["portions"]),
+        portions=parse_portions(form["portions"]),
         customer=_customer_name(session, form["customer_id"]),
         due_date=_due(form["due_date"]),
     )
-    ingredients, groups = doc_svc.collect(session, _parse_lines(component_id, amount))
+    ingredients, groups = doc_svc.collect(session, parse_lines(component_id, amount))
     try:
         body = doc_svc.render_body(source, facts, ingredients, groups, today=local_today())
     except doc_svc.DocumentTemplateError as exc:

@@ -12,7 +12,8 @@ Bundle shape:
         "components": [...], "component_prices": [...],
         "customers": [...], "offers": [...], "offer_payments": [...],
         "offer_components": [...],
-        "recipes": [...], "recipe_items": [...], "stock_movements": [...]
+        "recipes": [...], "recipe_items": [...], "stock_movements": [...],
+        "app_settings": [ {id: 1, default_profit_pct, label_template, …} ]
       }
     }
 Rows carry their own ids; import can either preserve ids (restore) or remap
@@ -31,6 +32,7 @@ from sqlalchemy import delete, func, null, select, text
 from sqlalchemy.orm import Session
 
 from app.models import (
+    AppSettings,
     Component,
     ComponentPrice,
     Customer,
@@ -77,6 +79,12 @@ def export_bundle(session: Session, exported_at: str | None = None) -> dict[str,
     for name, model in _ORDER:
         rows = session.scalars(select(model).order_by(model.__table__.c.id))
         tables[name] = [_row_to_dict(r) for r in rows]
+    # The chef-edited settings (default profit %, Címke/Gyártmánylap templates,
+    # sticker size) are data worth backing up too — a restore on a fresh install
+    # must not silently fall back to the defaults. Not in _ORDER: it is a seeded
+    # singleton, never wiped, and has no identity sequence.
+    settings_row = session.get(AppSettings, 1)
+    tables["app_settings"] = [_row_to_dict(settings_row)] if settings_row else []
     return {"schema_version": SCHEMA_VERSION, "exported_at": exported_at, "tables": tables}
 
 
@@ -151,6 +159,14 @@ def import_bundle(
         )
         session.flush()
 
+    # Settings: restored only when the bundle carries them, so an older backup
+    # (before they were exported) leaves the current settings alone.
+    settings_rows = tables.get("app_settings") or []
+    if settings_rows:
+        _restore_settings(session, settings_rows[0])
+        counts["app_settings"] = 1
+        session.flush()
+
     # Realign IDENTITY sequences to MAX(id) so future inserts don't collide.
     # Table name is bound as a PARAMETER to pg_get_serial_sequence (no SQL string
     # interpolation), and MAX(id) is computed via the ORM.
@@ -160,6 +176,21 @@ def import_bundle(
             max_id = session.scalar(select(func.coalesce(func.max(model.__table__.c.id), 1)))
             session.execute(setval, {"tbl": model.__tablename__, "maxid": max_id})
     return counts
+
+
+def _restore_settings(session: Session, row: dict[str, Any]) -> None:
+    """Overwrite the singleton's columns present in `row` (id/update_date excepted)."""
+    current = session.get(AppSettings, 1)
+    if current is None:
+        current = AppSettings(id=1)
+        session.add(current)
+    for col in AppSettings.__table__.columns:
+        if col.name in ("id", "update_date") or col.name not in row:
+            continue
+        value = row[col.name]
+        if value is not None and col.type.python_type is Decimal:
+            value = Decimal(str(value))
+        setattr(current, col.name, value)
 
 
 def import_json(session: Session, data: str, *, replace: bool = True) -> dict[str, int]:

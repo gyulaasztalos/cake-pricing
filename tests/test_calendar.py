@@ -255,6 +255,14 @@ def test_money_line_overpaid_or_unquoted_counts_as_paid():
     assert (m.text, m.methods, m.state) == ("15 000 Ft", "Revolut", "paid")
 
 
+def test_feed_description_omits_empty_method_parentheses():
+    # `paid` without loaded lines (data written outside _apply_payments).
+    offer = _offer_with_payments("45000")
+    offer.paid, offer.status = Decimal(20000), "deposit"
+    text = calendar_svc._description(offer)
+    assert "Fizetve: 20 000 Ft" in text and "()" not in text
+
+
 @pytestmark_db
 def test_month_view_and_feed_show_payments(clean_db, session):
     from app.models import Customer, Offer, OfferPayment

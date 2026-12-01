@@ -47,7 +47,9 @@ verified customer requests here as draft offers via a narrow intake API.
   new tab**: a sticker (size set on Beállítások; the font shrinks until it fits one
   label) and an A4 production sheet (one ingredient column per group). Both list
   only **Alapanyag** (ingredient) components, in **descending amount** (g and ml
-  compare equally; a `db` line counts as 1 g however many pieces). A component can
+  compare equally; a `db` line counts as 1 g however many pieces). For an
+  ingredient used in two groups (sugar in sponge and filling), make one component
+  per group with the same name: the sheet shows both columns, the label lists it once. A component can
   be flagged **Allergén** (printed bold + underlined) and carry its own
   **Összetevői** text (printed in parentheses; `==tej==` marks an allergen inside
   it, `**bold**`, `__underline__`). The text of both documents is a sandboxed

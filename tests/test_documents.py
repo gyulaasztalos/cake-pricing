@@ -148,6 +148,18 @@ def test_sandbox_blocks_python_internals():
         _body("{{ ingredients.append(1) }}", items=[_ing("x", "g", "1")])
 
 
+def test_sandbox_refuses_huge_repeats_and_exponents_but_allows_small_ones():
+    for bomb in (
+        "{{ 'x' * 10**10 }}",
+        "{{ 10**10 * 'x' }}",
+        "{{ 2 ** 1000000000 }}",
+        "{{ [1] * 99999 }}",
+    ):
+        with pytest.raises(doc.DocumentTemplateError):
+            _body(bomb)
+    assert _body("{{ '-' * 3 }} {{ 2 ** 10 }} {{ 3 * 4 }}") == "<p>--- 1024 12</p>"
+
+
 def test_validate_template_reports_the_line_of_a_syntax_error():
     with pytest.raises(doc.DocumentTemplateError, match="2. sor"):
         doc.validate_template("ok\n{% if %}")
@@ -186,9 +198,12 @@ def test_label_shrinks_its_font_until_it_fits_one_page():
             f"<body style='font-size:{size}pt'>" + "liszt, " * 60 + "</body>"
         )
 
-    pdf = doc.html_to_single_page_pdf(page, [10.0, 8.0, 6.0, 4.0, 2.0])
+    sizes = [x / 2 for x in range(20, 3, -1)]  # 10 … 2 pt, 17 steps
+    pdf = doc.html_to_single_page_pdf(page, sizes)
     assert pdf.startswith(b"%PDF")
     assert tried[0] == 10.0 and len(tried) > 1  # it really had to shrink
+    # Largest first, then a binary search — not one layout per 0.5 pt step.
+    assert len(tried) <= 1 + 5 + 1
 
     tried.clear()
     doc.html_to_single_page_pdf(page, [2.0])
@@ -267,6 +282,26 @@ def test_collect_keeps_only_alapanyag_merges_groups_and_orders(clean_db, session
     ]
     assert [g.name for g in groups] == ["Piskóta", "Töltelék"]  # sort_order, no Alap/Doboz
     assert [i.name for i in groups[0].ingredients] == ["kristálycukor", "tojás"]
+
+
+@needs_db
+def test_same_named_components_merge_on_the_label_but_keep_their_columns(clean_db, session):
+    sponge_sugar = _component(session, "kristálycukor", "Piskóta", "g")
+    filling_sugar = _component(session, "Kristálycukor", "Töltelék", "g")
+    flour = _component(session, "búzaliszt", "Piskóta", "g", allergen=True)
+
+    merged, groups = doc.collect(
+        session,
+        [(sponge_sugar, Decimal(140)), (flour, Decimal(200)), (filling_sugar, Decimal(100))],
+    )
+    assert [(i.name.casefold(), i.amount) for i in merged] == [
+        ("kristálycukor", 240),  # once, and 240 g outranks the 200 g flour
+        ("búzaliszt", 200),
+    ]
+    assert [[(i.name, i.amount) for i in g.ingredients] for g in groups] == [
+        [("búzaliszt", 200), ("kristálycukor", 140)],
+        [("Kristálycukor", 100)],
+    ]
 
 
 def _offer_form(session, **extra):
@@ -356,6 +391,34 @@ def test_settings_refuses_a_broken_template_and_keeps_the_text(clean_db, session
     assert "20 és 300 mm" in r.text
     session.expire_all()
     assert session.get(AppSettings, 1).label_template is None
+
+
+@needs_db
+def test_backup_carries_the_document_settings(clean_db, session):
+    from app.models import AppSettings
+    from app.services import portability
+
+    row = session.get(AppSettings, 1)
+    row.label_template = "Saját {{ ingredient_list }}"
+    row.label_width_mm = 58
+    session.commit()
+    bundle = portability.export_bundle(session)
+    assert bundle["tables"]["app_settings"][0]["label_template"] == "Saját {{ ingredient_list }}"
+
+    row.label_template, row.label_width_mm = None, 100
+    session.commit()
+    portability.import_bundle(session, bundle)
+    session.commit()
+    session.expire_all()
+    restored = session.get(AppSettings, 1)
+    assert (restored.label_template, restored.label_width_mm) == ("Saját {{ ingredient_list }}", 58)
+
+    # An older backup without settings leaves the current ones alone.
+    del bundle["tables"]["app_settings"]
+    portability.import_bundle(session, bundle)
+    session.commit()
+    session.expire_all()
+    assert session.get(AppSettings, 1).label_width_mm == 58
 
 
 @needs_db

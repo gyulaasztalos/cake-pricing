@@ -112,3 +112,34 @@ def set_default_profit_pct(session: Session, value: Decimal) -> None:
         session.add(row)
     else:
         row.default_profit_pct = value
+
+
+def parse_lines(component_ids: list[str], amounts: list[str]) -> list[tuple[int, Decimal]]:
+    """Zip the parallel form arrays into (component_id, amount) pairs.
+
+    Skips blank/invalid rows so a stray empty picker never breaks a save. A blank
+    amount counts as 0; a negative amount is dropped (the input has no native
+    min once it accepts commas, so guard it here).
+    """
+    pairs: list[tuple[int, Decimal]] = []
+    for cid, amt in zip(component_ids, amounts, strict=False):
+        if not cid:
+            continue
+        amount = Decimal("0") if not (amt or "").strip() else decimal_hu(amt)
+        if amount is None or amount < 0:
+            continue
+        try:
+            pairs.append((int(cid), amount))
+        except ValueError:
+            continue
+    return pairs
+
+
+def parse_portions(value: str) -> int | None:
+    """Slice count (Szelet) from the form: a positive int, else None. Optional
+    here — unlike the customer-facing form, the chef may leave it empty."""
+    try:
+        portions = int(value.strip())
+    except AttributeError, ValueError:
+        return None
+    return portions if 1 <= portions <= 500 else None

@@ -30,16 +30,18 @@ import datetime as dt
 import re
 import secrets
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
 
 from jinja2 import TemplateError, Undefined
+from jinja2.exceptions import SecurityError
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 from markupsafe import Markup
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.i18n import t
 from app.models import Component
 from app.services import markup
 from app.templating import format_date
@@ -156,10 +158,20 @@ def _sorted(items: list[Ingredient]) -> list[Ingredient]:
     return sorted(items, key=lambda i: (-i.weight, i.name.casefold()))
 
 
+def _merge_key(ing: Ingredient) -> tuple[str, str]:
+    return ing.name.strip().casefold(), ing.unit.strip().lower()
+
+
 def collect(
     session: Session, pairs: list[tuple[int, Decimal]]
 ) -> tuple[list[Ingredient], list[IngredientGroup]]:
-    """(merged list for the label, per-group lists for the sheet), both sorted."""
+    """(merged list for the label, per-group lists for the sheet), both sorted.
+
+    An offer line belongs to its COMPONENT's group, so sugar used in the sponge AND
+    the filling is two components of the same name, one per group. The sheet keeps
+    them in their own columns; the label merges by name + unit, so the customer
+    reads "kristálycukor" once (with the summed amount deciding its place).
+    """
     ids = [cid for cid, amount in pairs if amount > 0]
     if not ids:
         return [], []
@@ -171,30 +183,46 @@ def collect(
             .where(Component.id.in_(ids), Component.type == "ingredient")
         )
     }
-    merged: dict[int, Ingredient] = {}
-    groups: dict[int, tuple[int, str, dict[int, Ingredient]]] = {}
+    per_group: dict[int, dict[int, Ingredient]] = {}
     for cid, amount in pairs:
         comp = comps.get(cid)
         if comp is None or amount <= 0:
             continue
-        for bucket in (
-            merged,
-            groups.setdefault(comp.group_id, (comp.group.sort_order, comp.group.name, {}))[2],
-        ):
-            if cid in bucket:
-                bucket[cid].amount += amount
+        bucket = per_group.setdefault(comp.group_id, {})
+        if cid in bucket:
+            bucket[cid].amount += amount
+        else:
+            bucket[cid] = Ingredient(
+                component_id=cid,
+                name=comp.name,
+                unit=comp.unit,
+                amount=amount,
+                allergen=comp.allergen,
+                sub_ingredients=comp.sub_ingredients,
+            )
+
+    merged: dict[tuple[str, str], Ingredient] = {}
+    for items in per_group.values():
+        for ing in items.values():
+            seen = merged.get(_merge_key(ing))
+            if seen is None:
+                merged[_merge_key(ing)] = replace(ing)
             else:
-                bucket[cid] = Ingredient(
-                    component_id=cid,
-                    name=comp.name,
-                    unit=comp.unit,
-                    amount=amount,
-                    allergen=comp.allergen,
-                    sub_ingredients=comp.sub_ingredients,
-                )
+                seen.amount += ing.amount
+                # Either copy flagged → it is an allergen; keep a known sub-list.
+                seen.allergen = seen.allergen or ing.allergen
+                seen.sub_ingredients = seen.sub_ingredients or ing.sub_ingredients
+
+    def order(gid: int) -> tuple[int, str]:
+        group = comps[next(iter(per_group[gid]))].group
+        return group.sort_order, group.name
+
     group_list = [
-        IngredientGroup(name=name, ingredients=_sorted(list(items.values())))
-        for _order, name, items in sorted(groups.values(), key=lambda g: (g[0], g[1]))
+        IngredientGroup(
+            name=comps[next(iter(per_group[gid]))].group.name,
+            ingredients=_sorted(list(per_group[gid].values())),
+        )
+        for gid in sorted(per_group, key=order)
     ]
     return _sorted(list(merged.values())), group_list
 
@@ -233,7 +261,36 @@ def _ucfirst(value: Any) -> str:
     return text[:1].upper() + text[1:]
 
 
-_env = ImmutableSandboxedEnvironment(
+# Bounds for the two operators that can blow up memory/CPU from one expression:
+# 'x' * 10**10 builds a 10 GB string, 2 ** 1000000000 a ~300 M-digit number. A
+# label never needs either; refusing them keeps one saved template from
+# OOM-killing the pod.
+MAX_REPEAT_LENGTH = 10_000
+MAX_EXPONENT = 100
+
+
+class _Sandbox(ImmutableSandboxedEnvironment):
+    intercepted_binops = frozenset({"*", "**"})
+
+    def call_binop(self, context: Any, operator: str, left: Any, right: Any) -> Any:
+        if operator == "**" and _is_number(right) and abs(right) > MAX_EXPONENT:
+            raise SecurityError(t("documents.exponent_limit", n=MAX_EXPONENT))
+        if operator == "*":
+            for seq, times in ((left, right), (right, left)):
+                if (
+                    isinstance(seq, str | list | tuple)
+                    and isinstance(times, int)
+                    and len(seq) * times > MAX_REPEAT_LENGTH
+                ):
+                    raise SecurityError(t("documents.repeat_limit", n=MAX_REPEAT_LENGTH))
+        return super().call_binop(context, operator, left, right)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, int | float | Decimal) and not isinstance(value, bool)
+
+
+_env = _Sandbox(
     autoescape=False,  # noqa: S701 — output is plain text, escaped by markup.blocks()
     undefined=Undefined,  # a typo'd variable prints nothing rather than failing
     # No trim_blocks: the chef mostly writes INLINE conditions ("… {% if portions
@@ -251,7 +308,7 @@ _env.filters["ucfirst"] = _ucfirst
 def validate_template(source: str) -> None:
     """Raise DocumentTemplateError if `source` cannot be saved."""
     if len(source) > MAX_TEMPLATE_LENGTH:
-        raise DocumentTemplateError(f"A sablon túl hosszú (max. {MAX_TEMPLATE_LENGTH} karakter).")
+        raise DocumentTemplateError(t("documents.template_too_long", n=MAX_TEMPLATE_LENGTH))
     try:
         _env.parse(source)
     except TemplateError as exc:
@@ -260,8 +317,8 @@ def validate_template(source: str) -> None:
 
 def _describe(exc: TemplateError) -> str:
     line = getattr(exc, "lineno", None)
-    where = f" ({line}. sor)" if line else ""
-    return f"Sablonhiba{where}: {exc.message or exc.__class__.__name__}"
+    where = t("documents.error_line", line=line) if line else ""
+    return t("documents.error", where=where, detail=exc.message or exc.__class__.__name__)
 
 
 @dataclass(frozen=True)
@@ -309,7 +366,7 @@ def render_text(source: str, context: dict[str, Any]) -> str:
         # A runtime slip in the chef's template — {{ 1 / 0 }}, add_days('x'),
         # a number used as a date — is the template's fault, not the server's:
         # report it like a syntax error (friendly 422 page) instead of a 500.
-        raise DocumentTemplateError(f"Sablonhiba: {exc}") from exc
+        raise DocumentTemplateError(t("documents.error", where="", detail=exc)) from exc
 
 
 # --- 3. escape + markup -------------------------------------------------------
@@ -374,22 +431,37 @@ def html_to_pdf(html: str) -> bytes:
 
 
 def html_to_single_page_pdf(build_html: Callable[[float], str], sizes: list[float]) -> bytes:
-    """Render with the largest font size in `sizes` that still fits ONE page.
+    """Render with the largest font size in `sizes` (descending) that fits ONE page.
 
     `build_html(size)` returns the document at that font size. A sticker that
     spills onto a second page is useless, so shrink until it fits; the smallest
-    size is used as-is if even that overflows.
+    size is used as-is if even that overflows. The largest size is tried first
+    (a normal label fits at once: one render), then a binary search — a long
+    list costs ~log2(len(sizes)) layouts instead of one per step.
     """
     from weasyprint import HTML
 
     if not sizes:
         raise ValueError("no font sizes given")
     fetcher = _no_fetching()
-    for size in sizes:
-        doc = HTML(string=build_html(size), base_url=None, url_fetcher=fetcher).render()
-        if len(doc.pages) <= 1:
-            break
-    pdf = doc.write_pdf()
+
+    def layout(size: float) -> Any:
+        return HTML(string=build_html(size), base_url=None, url_fetcher=fetcher).render()
+
+    best = layout(sizes[0])
+    if len(best.pages) > 1:
+        best = None
+        lo, hi = 1, len(sizes) - 1  # sizes[0] is known not to fit
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            doc = layout(sizes[mid])
+            if len(doc.pages) <= 1:
+                best, hi = doc, mid - 1  # fits: try a larger font
+            else:
+                lo = mid + 1
+        if best is None:  # nothing fits: the smallest it is
+            best = layout(sizes[-1])
+    pdf = best.write_pdf()
     if pdf is None:  # pragma: no cover
         raise ValueError("WeasyPrint returned no PDF")
     return pdf

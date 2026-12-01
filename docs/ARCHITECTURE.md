@@ -295,15 +295,20 @@ because Enter in a field fires the form's *first* submit button.
 
 1. **Collect** only `type='ingredient'` (Alapanyag) lines; sort descending by
    amount — g and ml equal (kg/l ×1000), any other unit (`db`) weighs **1 g
-   regardless of count** (owner's rule). The label merges a component used twice;
-   the sheet keeps one column per **component group** (by `sort_order`).
+   regardless of count** (owner's rule). A line belongs to its component's group,
+   so sugar in both sponge and filling is two same-named components: the sheet keeps
+   one column per **component group** (by `sort_order`), the label merges by
+   **name + unit** so it lists "kristálycukor" once.
 2. **Render** the chef's template (`app_settings.label_template` /
    `production_sheet_template`; NULL = the built-in default, so improving the
    default reaches uncustomised installs) in an **`ImmutableSandboxedEnvironment`**,
    autoescape off, `trim_blocks` off (an inline `{% endif %}` at a line end must not
    eat the paragraph break). Only plain values/dataclasses go in — never ORM
-   objects. Any error (syntax at save → 422 on Beállítások; runtime → 422 page in
-   the new tab) is a `DocumentTemplateError`, never a 500.
+   objects. `*` and `**` are intercepted (repeat ≤ 10 000, exponent ≤ 100) so one
+   expression cannot exhaust memory. Any error (syntax at save → 422 on
+   Beállítások; runtime → 422 page in the new tab) is a `DocumentTemplateError`,
+   never a 500. The settings row (templates, sticker size, default profit %) is in
+   the export bundle; a backup without it leaves the current settings alone.
 3. **Escape, then markup**: the whole rendered text is HTML-escaped and only then
    are `==x==` (bold+underline = allergen), `**x**`, `__x__` turned into tags, so no
    input (component names, intake-supplied themes, the template) can inject HTML.

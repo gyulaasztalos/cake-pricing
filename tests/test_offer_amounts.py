@@ -10,7 +10,8 @@ from decimal import Decimal
 import pytest
 
 from app.routers._helpers import decimal_hu
-from app.routers.offers import _parse_decimal, _parse_lines
+from app.routers._helpers import parse_lines as _parse_lines
+from app.routers.offers import _parse_decimal
 from app.templating import format_amount
 
 

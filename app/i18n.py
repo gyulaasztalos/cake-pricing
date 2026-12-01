@@ -233,6 +233,11 @@ HU: dict[str, str] = {
     "offers.generate_label": "Címke generálása",
     "offers.generate_production_sheet": "Gyártmánylap generálása",
     "documents.error_title": "Sablonhiba",
+    "documents.error": "Sablonhiba{where}: {detail}",
+    "documents.error_line": " ({line}. sor)",
+    "documents.template_too_long": "A sablon túl hosszú (max. {n} karakter).",
+    "documents.exponent_limit": "a kitevő legfeljebb {n} lehet",
+    "documents.repeat_limit": "az ismétlés eredménye legfeljebb {n} hosszú lehet",
     "documents.error_hint": (
         "A dokumentum nem készült el. Javítsd a sablont a Beállítások oldalon."
     ),

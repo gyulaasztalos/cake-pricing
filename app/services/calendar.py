@@ -224,7 +224,8 @@ def _description(offer: Offer) -> str:
     ]
     money = money_line(offer)
     if money.state != "unpaid":
-        lines.append(f"{t('offers.paid')}: {_money(offer.paid)} ({money.methods})")
+        methods = f" ({money.methods})" if money.methods else ""
+        lines.append(f"{t('offers.paid')}: {_money(offer.paid)}{methods}")
     return "\n".join(lines)
 
 

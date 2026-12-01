@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.routers.offers import _parse_portions
+from app.routers._helpers import parse_portions as _parse_portions
 
 client = TestClient(app)
 
