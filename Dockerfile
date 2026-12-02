@@ -56,4 +56,6 @@ COPY --from=builder --chown=$USER_UID:$USER_GID /app /app
 USER $USERNAME
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# --host "" binds both 0.0.0.0 and [::] (two sockets). "::" would be IPv6-only:
+# asyncio sets IPV6_V6ONLY, so IPv4 clients would be refused.
+CMD ["uvicorn", "app.main:app", "--host", "", "--port", "8000"]
