@@ -36,5 +36,6 @@
       "automerge": true
     }
   ],
-  "platformAutomerge": false
+  "platformAutomerge": false,
+  "rebaseWhen": "conflicted"
 }
