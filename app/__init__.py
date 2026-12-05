@@ -1,3 +1,3 @@
 """cake-pricing — custom cake offer/pricing webapp."""
 
-__version__ = "1.28.3"
+__version__ = "1.28.4"
