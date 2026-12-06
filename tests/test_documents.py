@@ -308,33 +308,37 @@ def test_same_named_components_merge_on_the_label_but_keep_their_columns(clean_d
 
 
 @needs_db
-def test_documents_print_the_display_name_or_the_name_lower_cased(clean_db, session):
+def test_documents_print_the_display_name_as_typed_or_the_name_lower_cased(clean_db, session):
     plain = _component(session, "Búzaliszt BL55", "Piskóta", "g", allergen=True)
     renamed = _component(
         session, "Kristálycukor (töltelék)", "Töltelék", "g", display="Kristálycukor"
     )
     sponge_sugar = _component(session, "kristálycukor", "Piskóta", "g")
+    brand = _component(session, "MOGYORÓKRÉM", "Töltelék", "g", display=" Nutella ")
     blank = _component(session, "Tojás M", "Piskóta", "db", display="   ")
 
     merged, groups = doc.collect(
         session,
         [
+            (sponge_sugar, Decimal(140)),  # first seen: its spelling is printed
             (plain, Decimal(140)),
             (renamed, Decimal(100)),
-            (sponge_sugar, Decimal(140)),
+            (brand, Decimal(50)),
             (blank, Decimal(7)),
         ],
     )
-    # The display name wins and both sugars merge into ONE label entry.
+    # The display name keeps its capitals; the plain name is lower-cased; the two
+    # sugars still merge into ONE label entry (case is ignored when merging).
     assert [(i.name, i.amount) for i in merged] == [
         ("kristálycukor", 240),
         ("búzaliszt bl55", 140),
+        ("Nutella", 50),
         ("tojás m", 7),  # a blank display name falls back to the name
     ]
-    assert [i.name for i in groups[1].ingredients] == ["kristálycukor"]
+    assert [i.name for i in groups[1].ingredients] == ["Kristálycukor", "Nutella"]
     assert doc.allergen_names(merged) == ["búzaliszt bl55"]
     html = _body("{{ ingredient_list }}", items=merged)
-    assert html == "<p>kristálycukor, <b><u>búzaliszt bl55</u></b>, tojás m</p>"
+    assert html == "<p>kristálycukor, <b><u>búzaliszt bl55</u></b>, Nutella, tojás m</p>"
 
 
 def _offer_form(session, **extra):

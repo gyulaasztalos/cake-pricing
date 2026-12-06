@@ -299,8 +299,9 @@ because Enter in a field fires the form's *first* submit button.
    so sugar in both sponge and filling is two same-named components: the sheet keeps
    one column per **component group** (by `sort_order`), the label merges by
    **printed name + unit** so it lists "kristálycukor" once. The printed name is
-   `components.display_name` (Megjelenítési név) when set, else `name`, always
-   **lower-cased** (`documents.printed_name`).
+   `components.display_name` (Megjelenítési név) **exactly as typed** when set
+   (brands keep their capitals: Nutella), else `name` **lower-cased**
+   (`documents.printed_name`). Merging ignores case.
 2. **Render** the chef's template (`app_settings.label_template` /
    `production_sheet_template`; NULL = the built-in default, so improving the
    default reaches uncustomised installs) in an **`ImmutableSandboxedEnvironment`**,

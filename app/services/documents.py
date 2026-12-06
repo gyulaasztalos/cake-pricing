@@ -159,9 +159,12 @@ def _sorted(items: list[Ingredient]) -> list[Ingredient]:
 
 
 def printed_name(comp: Component) -> str:
-    """The name on the documents: the Megjelenítési név if set, else the name —
-    lower-cased either way (owner's rule: ingredient lists are lower case)."""
-    return ((comp.display_name or "").strip() or comp.name).strip().lower()
+    """The name on the documents: the Megjelenítési név EXACTLY as typed if set
+    (brand names keep their capitals: Nutella, Lubeca), else the component name
+    lower-cased (ingredient lists are lower case; the name may be capitalised for
+    the catalogue)."""
+    display = (comp.display_name or "").strip()
+    return display or comp.name.strip().lower()
 
 
 def _merge_key(ing: Ingredient) -> tuple[str, str]:
@@ -177,8 +180,8 @@ def collect(
     the filling is two components, one per group, that PRINT the same (same name,
     or the same Megjelenítési név). The sheet keeps them in their own columns; the
     label merges by printed name + unit, so the customer reads "kristálycukor"
-    once (with the summed amount deciding its place). Every name is the
-    lower-cased `printed_name()`.
+    once (with the summed amount deciding its place), case ignored. Every name is
+    `printed_name()`.
     """
     ids = [cid for cid, amount in pairs if amount > 0]
     if not ids:

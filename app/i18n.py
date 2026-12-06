@@ -67,7 +67,8 @@ HU: dict[str, str] = {
     "components.now": "most",
     "components.display_name": "Megjelenítési név",
     "components.display_name_hint": (
-        "Ez kerül a címkére és a gyártmánylapra (kisbetűvel). Üresen a név jelenik meg."
+        "Ez kerül a címkére és a gyártmánylapra, pontosan így (pl. Nutella). "
+        "Üresen a név jelenik meg, kisbetűvel."
     ),
     "components.allergen": "Allergén",
     "components.allergen_short": "Allergén",
