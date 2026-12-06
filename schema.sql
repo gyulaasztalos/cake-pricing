@@ -47,7 +47,7 @@ CREATE TABLE components (
     active       BOOLEAN     NOT NULL DEFAULT true,
     notes        TEXT,
     display_name TEXT,                            -- printed on Címke/Gyártmánylap
-                                                  -- instead of name (lower-cased)
+                                                  -- instead of name, as typed
     allergen     BOOLEAN     NOT NULL DEFAULT false, -- bold+underlined on Címke/Gyártmánylap
     sub_ingredients TEXT,                         -- the ingredient's own ingredients
                                                   -- (markup: ==allergen==), in parens

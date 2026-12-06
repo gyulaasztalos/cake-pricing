@@ -51,8 +51,8 @@ verified customer requests here as draft offers via a narrow intake API.
   ingredient used in two groups (sugar in sponge and filling), make one component
   per group that prints the same (same name or same Megjelenítési név): the sheet
   shows both columns, the label lists it once. A component can
-  get a **Megjelenítési név** printed instead of its name (both are printed in
-  lower case), be flagged **Allergén** (printed bold + underlined) and carry its own
+  get a **Megjelenítési név** printed instead of its name, exactly as typed
+  (Nutella stays capitalised; a plain name is printed in lower case), be flagged **Allergén** (printed bold + underlined) and carry its own
   **Összetevői** text (printed in parentheses; `==tej==` marks an allergen inside
   it, `**bold**`, `__underline__`). The text of both documents is a sandboxed
   **Jinja template** edited on Beállítások (`{{ ingredient_list }}`,
