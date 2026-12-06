@@ -158,6 +158,12 @@ def _sorted(items: list[Ingredient]) -> list[Ingredient]:
     return sorted(items, key=lambda i: (-i.weight, i.name.casefold()))
 
 
+def printed_name(comp: Component) -> str:
+    """The name on the documents: the Megjelenítési név if set, else the name —
+    lower-cased either way (owner's rule: ingredient lists are lower case)."""
+    return ((comp.display_name or "").strip() or comp.name).strip().lower()
+
+
 def _merge_key(ing: Ingredient) -> tuple[str, str]:
     return ing.name.strip().casefold(), ing.unit.strip().lower()
 
@@ -168,9 +174,11 @@ def collect(
     """(merged list for the label, per-group lists for the sheet), both sorted.
 
     An offer line belongs to its COMPONENT's group, so sugar used in the sponge AND
-    the filling is two components of the same name, one per group. The sheet keeps
-    them in their own columns; the label merges by name + unit, so the customer
-    reads "kristálycukor" once (with the summed amount deciding its place).
+    the filling is two components, one per group, that PRINT the same (same name,
+    or the same Megjelenítési név). The sheet keeps them in their own columns; the
+    label merges by printed name + unit, so the customer reads "kristálycukor"
+    once (with the summed amount deciding its place). Every name is the
+    lower-cased `printed_name()`.
     """
     ids = [cid for cid, amount in pairs if amount > 0]
     if not ids:
@@ -194,7 +202,7 @@ def collect(
         else:
             bucket[cid] = Ingredient(
                 component_id=cid,
-                name=comp.name,
+                name=printed_name(comp),
                 unit=comp.unit,
                 amount=amount,
                 allergen=comp.allergen,

@@ -49,8 +49,10 @@ verified customer requests here as draft offers via a narrow intake API.
   only **Alapanyag** (ingredient) components, in **descending amount** (g and ml
   compare equally; a `db` line counts as 1 g however many pieces). For an
   ingredient used in two groups (sugar in sponge and filling), make one component
-  per group with the same name: the sheet shows both columns, the label lists it once. A component can
-  be flagged **Allergén** (printed bold + underlined) and carry its own
+  per group that prints the same (same name or same Megjelenítési név): the sheet
+  shows both columns, the label lists it once. A component can
+  get a **Megjelenítési név** printed instead of its name (both are printed in
+  lower case), be flagged **Allergén** (printed bold + underlined) and carry its own
   **Összetevői** text (printed in parentheses; `==tej==` marks an allergen inside
   it, `**bold**`, `__underline__`). The text of both documents is a sandboxed
   **Jinja template** edited on Beállítások (`{{ ingredient_list }}`,

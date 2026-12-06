@@ -226,7 +226,9 @@ def test_pdf_renderer_fetches_nothing(monkeypatch):
 # --- DB-backed ----------------------------------------------------------------
 
 
-def _component(session, name, group, unit, *, ctype="ingredient", allergen=False, subs=None):
+def _component(
+    session, name, group, unit, *, ctype="ingredient", allergen=False, subs=None, display=None
+):
     from app.models import Component, Group
 
     gid = session.query(Group).filter_by(name=group).one().id
@@ -237,6 +239,7 @@ def _component(session, name, group, unit, *, ctype="ingredient", allergen=False
         type=ctype,
         allergen=allergen,
         sub_ingredients=subs,
+        display_name=display,
     )
     session.add(c)
     session.commit()
@@ -300,8 +303,38 @@ def test_same_named_components_merge_on_the_label_but_keep_their_columns(clean_d
     ]
     assert [[(i.name, i.amount) for i in g.ingredients] for g in groups] == [
         [("búzaliszt", 200), ("kristálycukor", 140)],
-        [("Kristálycukor", 100)],
+        [("kristálycukor", 100)],  # printed lower-case
     ]
+
+
+@needs_db
+def test_documents_print_the_display_name_or_the_name_lower_cased(clean_db, session):
+    plain = _component(session, "Búzaliszt BL55", "Piskóta", "g", allergen=True)
+    renamed = _component(
+        session, "Kristálycukor (töltelék)", "Töltelék", "g", display="Kristálycukor"
+    )
+    sponge_sugar = _component(session, "kristálycukor", "Piskóta", "g")
+    blank = _component(session, "Tojás M", "Piskóta", "db", display="   ")
+
+    merged, groups = doc.collect(
+        session,
+        [
+            (plain, Decimal(140)),
+            (renamed, Decimal(100)),
+            (sponge_sugar, Decimal(140)),
+            (blank, Decimal(7)),
+        ],
+    )
+    # The display name wins and both sugars merge into ONE label entry.
+    assert [(i.name, i.amount) for i in merged] == [
+        ("kristálycukor", 240),
+        ("búzaliszt bl55", 140),
+        ("tojás m", 7),  # a blank display name falls back to the name
+    ]
+    assert [i.name for i in groups[1].ingredients] == ["kristálycukor"]
+    assert doc.allergen_names(merged) == ["búzaliszt bl55"]
+    html = _body("{{ ingredient_list }}", items=merged)
+    assert html == "<p>kristálycukor, <b><u>búzaliszt bl55</u></b>, tojás m</p>"
 
 
 def _offer_form(session, **extra):
@@ -435,6 +468,7 @@ def test_component_form_saves_allergen_and_sub_ingredients(clean_db, session):
             "type": "ingredient",
             "active": "true",
             "allergen": "true",
+            "display_name": "  Mascarpone krém ",
             "sub_ingredients": "tejszín,\n==tej==,  víz",
             "base_amount": "250",
             "base_price": "900",
@@ -445,6 +479,7 @@ def test_component_form_saves_allergen_and_sub_ingredients(clean_db, session):
     comp = session.query(Component).filter_by(name="mascarpone").one()
     assert comp.allergen is True
     assert comp.sub_ingredients == "tejszín, ==tej==, víz"  # one line: it goes in (…)
+    assert comp.display_name == "Mascarpone krém"  # stored verbatim; PDFs lower-case it
 
     r = client.post(
         f"/components/{comp.id}",
@@ -455,6 +490,7 @@ def test_component_form_saves_allergen_and_sub_ingredients(clean_db, session):
     session.expire_all()
     comp = session.get(Component, comp.id)
     assert comp.allergen is False and comp.sub_ingredients is None
+    assert comp.display_name is None  # cleared → the name is printed again
 
 
 @needs_db

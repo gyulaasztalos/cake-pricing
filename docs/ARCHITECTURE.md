@@ -84,7 +84,7 @@ quantities/multipliers `Numeric(12,3)`.
 | Table | Role | Notes |
 |-------|------|-------|
 | `groups` | Offer/catalog sections | `sort_order` drives display order |
-| `components` | Priced building blocks | `type ∈ {ingredient, service, stock_item}`; optional `product_id` (Termék azonosító) + `price_missing_at` (sync warning); `allergen` + `sub_ingredients` for the Címke/Gyártmánylap (§9a) |
+| `components` | Priced building blocks | `type ∈ {ingredient, service, stock_item}`; optional `product_id` (Termék azonosító) + `price_missing_at` (sync warning); `allergen`, `sub_ingredients` and `display_name` for the Címke/Gyártmánylap (§9a) |
 | `component_prices` | **Temporal, append-only** price history | half-open `[effective_date, expiration_date)`; a GiST **EXCLUDE** constraint forbids overlapping windows per component |
 | `customers` | People/orgs | `anonymized_at` scrubs identity after the retention window |
 | `offers` | The core entity | see lifecycle below |
@@ -298,7 +298,9 @@ because Enter in a field fires the form's *first* submit button.
    regardless of count** (owner's rule). A line belongs to its component's group,
    so sugar in both sponge and filling is two same-named components: the sheet keeps
    one column per **component group** (by `sort_order`), the label merges by
-   **name + unit** so it lists "kristálycukor" once.
+   **printed name + unit** so it lists "kristálycukor" once. The printed name is
+   `components.display_name` (Megjelenítési név) when set, else `name`, always
+   **lower-cased** (`documents.printed_name`).
 2. **Render** the chef's template (`app_settings.label_template` /
    `production_sheet_template`; NULL = the built-in default, so improving the
    default reaches uncustomised installs) in an **`ImmutableSandboxedEnvironment`**,

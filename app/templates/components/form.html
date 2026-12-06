@@ -44,6 +44,11 @@
            placeholder="{{ t('components.product_id_hint') }}">
   </label>
   {# Címke / Gyártmánylap data (only Alapanyag components are printed). #}
+  <label>{{ t('components.display_name') }}
+    <input name="display_name" value="{{ c.display_name if c and c.display_name else '' }}"
+           placeholder="{{ c.name if c else '' }}">
+    <small class="cp-muted">{{ t('components.display_name_hint') }}</small>
+  </label>
   <label><input type="checkbox" name="allergen" value="true" {{ 'checked' if c and c.allergen }}> {{ t('components.allergen') }}</label>
   <label>{{ t('components.sub_ingredients') }}
     <textarea name="sub_ingredients" rows="3" placeholder="{{ t('components.sub_ingredients_placeholder') }}">{{ c.sub_ingredients if c and c.sub_ingredients else '' }}</textarea>

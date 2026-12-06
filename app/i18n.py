@@ -65,6 +65,10 @@ HU: dict[str, str] = {
     "components.base_price": "Alap ár",
     "components.effective": "érvényes",
     "components.now": "most",
+    "components.display_name": "Megjelenítési név",
+    "components.display_name_hint": (
+        "Ez kerül a címkére és a gyártmánylapra (kisbetűvel). Üresen a név jelenik meg."
+    ),
     "components.allergen": "Allergén",
     "components.allergen_short": "Allergén",
     "components.sub_ingredients": "Összetevői (összetett alapanyagnál)",
