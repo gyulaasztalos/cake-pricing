@@ -186,6 +186,7 @@ def create_component(
     active: bool = Form(False),
     notes: str = Form(""),
     product_id: str = Form(""),
+    display_name: str = Form(""),
     allergen: bool = Form(False),
     sub_ingredients: str = Form(""),
     base_amount: str = Form(...),
@@ -203,6 +204,7 @@ def create_component(
         active=active,
         notes=notes.strip() or None,
         product_id=product_id.strip() or None,
+        display_name=display_name.strip() or None,
         allergen=allergen,
         sub_ingredients=_sub_ingredients(sub_ingredients),
     )
@@ -222,12 +224,14 @@ def update_component(
     active: bool = Form(False),
     notes: str = Form(""),
     product_id: str = Form(""),
+    display_name: str = Form(""),
     allergen: bool = Form(False),
     sub_ingredients: str = Form(""),
     return_to: str = Form(""),
     session: Session = Depends(get_session),
 ):
     comp = get_or_404(session, Component, component_id)
+    comp.display_name = display_name.strip() or None
     comp.allergen = allergen
     comp.sub_ingredients = _sub_ingredients(sub_ingredients)
     comp.name = name.strip()

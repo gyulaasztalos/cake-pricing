@@ -103,6 +103,9 @@ class Component(Base):
     # Set by the sync job when a product_id was configured but NOT found in the
     # latest file; cleared (NULL) when found. Drives the warning icon in the UI.
     price_missing_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    # Megjelenítési név: printed on the Címke / Gyártmánylap instead of `name`
+    # when set (0011). The documents lower-case whichever is used.
+    display_name: Mapped[str | None] = mapped_column(Text)
     # Allergén: printed bold + underlined on the Címke / Gyártmánylap (0010).
     allergen: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     # The ingredient's OWN ingredients, copied from the manufacturer's label

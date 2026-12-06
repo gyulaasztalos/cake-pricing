@@ -46,6 +46,8 @@ CREATE TABLE components (
                  CHECK (type IN ('ingredient', 'service', 'stock_item')),
     active       BOOLEAN     NOT NULL DEFAULT true,
     notes        TEXT,
+    display_name TEXT,                            -- printed on Címke/Gyártmánylap
+                                                  -- instead of name (lower-cased)
     allergen     BOOLEAN     NOT NULL DEFAULT false, -- bold+underlined on Címke/Gyártmánylap
     sub_ingredients TEXT,                         -- the ingredient's own ingredients
                                                   -- (markup: ==allergen==), in parens
