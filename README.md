@@ -50,7 +50,8 @@ verified customer requests here as draft offers via a narrow intake API.
   compare equally; a `db` line counts as 1 g however many pieces). For an
   ingredient used in two groups (sugar in sponge and filling), make one component
   per group that prints the same (same name or same Megjelenítési név): the sheet
-  shows both columns, the label lists it once. A component can
+  shows both columns, the label lists it once. Same-named products with different
+  Összetevői (two mascarpone brands) stay separate on the label, each with its list. A component can
   get a **Megjelenítési név** printed instead of its name, exactly as typed
   (Nutella stays capitalised; a plain name is printed in lower case), be flagged **Allergén** (printed bold + underlined) and carry its own
   **Összetevői** text (printed in parentheses; `==tej==` marks an allergen inside

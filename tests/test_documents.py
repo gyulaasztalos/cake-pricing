@@ -288,6 +288,40 @@ def test_collect_keeps_only_alapanyag_merges_groups_and_orders(clean_db, session
 
 
 @needs_db
+def test_same_named_products_with_different_contents_stay_apart_on_the_label(clean_db, session):
+    brand_a = _component(
+        session, "Mascarpone A", "Töltelék", "g", subs="tejszín, ==tej==", display="mascarpone"
+    )
+    brand_b = _component(
+        session,
+        "Mascarpone B",
+        "Töltelék",
+        "g",
+        subs="tejszín, ==tej==, ==szója== lecitin",
+        display="mascarpone",
+    )
+    # Same contents, only spacing/case differ → still ONE entry.
+    brand_c = _component(
+        session, "Mascarpone C", "Burkolat", "g", subs="Tejszín,  ==tej==", display="mascarpone"
+    )
+
+    merged, groups = doc.collect(
+        session, [(brand_a, Decimal(250)), (brand_b, Decimal(100)), (brand_c, Decimal(50))]
+    )
+    assert [(i.name, i.amount, i.sub_ingredients) for i in merged] == [
+        ("mascarpone", 300, "tejszín, ==tej=="),  # A + C merged
+        ("mascarpone", 100, "tejszín, ==tej==, ==szója== lecitin"),  # B kept whole
+    ]
+    # No allergen is lost: the one only B carries is still listed.
+    assert doc.allergen_names(merged) == ["tej", "szója"]
+    html = _body("{{ ingredient_list }}", items=merged)
+    assert "mascarpone (tejszín, <b><u>tej</u></b>), mascarpone (tejszín" in html
+    assert "<b><u>szója</u></b> lecitin)" in html
+    # The production sheet never merged: each product keeps its own row.
+    assert [i.amount for i in groups[0].ingredients] == [250, 100]
+
+
+@needs_db
 def test_same_named_components_merge_on_the_label_but_keep_their_columns(clean_db, session):
     sponge_sugar = _component(session, "kristálycukor", "Piskóta", "g")
     filling_sugar = _component(session, "Kristálycukor", "Töltelék", "g")

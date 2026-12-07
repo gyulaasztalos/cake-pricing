@@ -167,8 +167,16 @@ def printed_name(comp: Component) -> str:
     return display or comp.name.strip().lower()
 
 
-def _merge_key(ing: Ingredient) -> tuple[str, str]:
-    return ing.name.strip().casefold(), ing.unit.strip().lower()
+def _merge_key(ing: Ingredient) -> tuple[str, str, str]:
+    """Label entries merge only when they print the same AND contain the same.
+
+    Two products sharing a printed name (two brands of mascarpone) can have
+    different ingredient lists. Merging them would print one list and silently
+    drop the other — allergens marked only in the dropped list included — so
+    the sub-ingredient list is part of the key (spacing and case ignored).
+    """
+    subs = " ".join((ing.sub_ingredients or "").split()).casefold()
+    return ing.name.strip().casefold(), ing.unit.strip().lower(), subs
 
 
 def collect(
@@ -179,9 +187,10 @@ def collect(
     An offer line belongs to its COMPONENT's group, so sugar used in the sponge AND
     the filling is two components, one per group, that PRINT the same (same name,
     or the same Megjelenítési név). The sheet keeps them in their own columns; the
-    label merges by printed name + unit, so the customer reads "kristálycukor"
-    once (with the summed amount deciding its place), case ignored. Every name is
-    `printed_name()`.
+    label merges by printed name + unit + sub-ingredient list, so the customer
+    reads "kristálycukor" once (with the summed amount deciding its place), case
+    ignored — while two same-named products with DIFFERENT contents stay two
+    entries, each with its own list. Every name is `printed_name()`.
     """
     ids = [cid for cid, amount in pairs if amount > 0]
     if not ids:
@@ -212,7 +221,7 @@ def collect(
                 sub_ingredients=comp.sub_ingredients,
             )
 
-    merged: dict[tuple[str, str], Ingredient] = {}
+    merged: dict[tuple[str, str, str], Ingredient] = {}
     for items in per_group.values():
         for ing in items.values():
             seen = merged.get(_merge_key(ing))
@@ -220,9 +229,8 @@ def collect(
                 merged[_merge_key(ing)] = replace(ing)
             else:
                 seen.amount += ing.amount
-                # Either copy flagged → it is an allergen; keep a known sub-list.
+                # Same name and same contents: either copy flagged → allergen.
                 seen.allergen = seen.allergen or ing.allergen
-                seen.sub_ingredients = seen.sub_ingredients or ing.sub_ingredients
 
     def order(gid: int) -> tuple[int, str]:
         group = comps[next(iter(per_group[gid]))].group

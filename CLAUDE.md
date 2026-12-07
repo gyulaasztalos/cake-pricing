@@ -260,7 +260,9 @@ hang.
   Ordering: only `type='ingredient'`, g = ml, a `db` line weighs 1 g. Names are
   `printed_name()`: the Megjelenítési név (`display_name`) AS TYPED (brands like
   Nutella keep their capitals), or else `name` lower-cased — use it for ordering,
-  merging (case-insensitive) and allergens alike. Template
+  merging (case-insensitive) and allergens alike. The label merges only entries
+  whose sub-ingredient lists ALSO match; never merge differing lists (one would be
+  dropped, with its allergens). Template
   columns are NULL = built-in default (`documents.DEFAULT_*`). The two PDF
   buttons must stay AFTER Save in the form (Enter fires the first submit button).
   The runtime image needs Pango + a font (`Dockerfile`, and the CI apt step).
