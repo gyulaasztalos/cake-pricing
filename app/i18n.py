@@ -114,8 +114,13 @@ HU: dict[str, str] = {
     "purchases.bm_wrong_site": (
         "Ezt a lidl.hu Nyugtáim oldalán kell megnyomni (www.lidl.hu/mre/purchase-history)."
     ),
-    "purchases.bm_since": "Nyugták ettől a naptól (ÉÉÉÉ-HH-NN):",
-    "purchases.bm_failed": "Nem sikerült a nyugták lekérése — be vagy jelentkezve a lidl.hu-n?",
+    "purchases.bm_since": "Nyugták ettől a naptól (pl. 2026.11.01.):",
+    "purchases.bm_bad_date": "Ezt nem értem dátumnak. Így add meg: 2026.11.01.",
+    "purchases.per_kg": "/ kg",
+    "purchases.bm_failed": (
+        "Nem sikerült a nyugták lekérése, ezért nem töltöttem le semmit — "
+        "be vagy jelentkezve a lidl.hu-n? Próbáld újra"
+    ),
     "purchases.bm_done": "nyugta letöltve. Töltsd fel a fájlt a Vásárlások oldalon.",
     # groups
     "groups.title": "Csoportok",

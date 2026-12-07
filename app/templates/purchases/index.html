@@ -59,7 +59,7 @@
           {% if p.old_price is not none %}{{ p.old_price|huf }} → {% endif %}<strong>{{ p.new_price|huf }}</strong>
           {% if p.suspicious %}<span class="cp-badge is-warn" title="{{ t('purchases.suspicious_hint') }}">{{ t('purchases.suspicious') }}</span>{% endif %}
           {% if p.pack_guessed %}<a class="cp-badge is-warn" href="#link-{{ p.component.id }}" title="{{ t('purchases.guessed_hint') }}">{{ t('purchases.guessed') }}</a>{% endif %}</span>
-        <small class="cp-muted">{{ p.article.name }} · {{ p.article.last_unit_price|huf }}{{ ' / kg' if p.article.weighed }} · {{ t('purchases.pack') }} {{ p.pack_amount|amount }} {{ p.component.unit }} · {{ p.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
+        <small class="cp-muted">{{ p.article.name }} · {{ p.article.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if p.article.weighed }} · {{ t('purchases.pack') }} {{ p.pack_amount|amount }} {{ p.component.unit }} · {{ p.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
       </li>
       {% endfor %}
     </ul>
@@ -81,7 +81,7 @@
       {% set best = s.suggestions[0].component %}
       <li class="cp-pi-row" data-article="{{ a.external_id }}">
         <input type="hidden" name="article" value="{{ a.id }}">
-        <span><strong>{{ a.name }}</strong> <span class="cp-muted">· {{ a.last_unit_price|huf }}{{ ' / kg' if a.weighed }} · {{ a.last_purchase_at.strftime('%Y-%m-%d') }}</span>
+        <span><strong>{{ a.name }}</strong> <span class="cp-muted">· {{ a.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if a.weighed }} · {{ a.last_purchase_at.strftime('%Y-%m-%d') }}</span>
           {% if a.arfigyelo_id %}<span class="cp-badge is-ok" title="{{ t('purchases.in_feed_hint') }}">Ⓐ</span>{% endif %}</span>
         <div class="cp-pi-fields">
           <select name="component_{{ a.id }}" aria-label="{{ t('purchases.component') }}" onchange="cpPiChoose(this)">
@@ -149,7 +149,7 @@
     <li class="cp-pi-row{{ ' is-suspicious' if ln.pack_guessed }}" data-link="{{ ln.id }}" id="link-{{ ln.component_id }}">
       <span><strong>{{ ln.component.name }}</strong> <span class="cp-muted">· {{ ln.component.group.name }}</span>
         {% if ln.component.product_id %}<span class="cp-badge is-ok" title="{{ t('components.price_synced') }}">Ⓐ</span>{% endif %}</span>
-      <small class="cp-muted">{{ ln.article.name }} · {{ ln.article.last_unit_price|huf }}{{ ' / kg' if ln.article.weighed }} · {{ ln.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
+      <small class="cp-muted">{{ ln.article.name }} · {{ ln.article.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if ln.article.weighed }} · {{ ln.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
       <div class="cp-pi-fields">
         <form method="post" action="/purchases/links/{{ ln.id }}/pack" class="cp-pi-inline">
           <label class="cp-pi-pack">{{ t('purchases.pack') }}

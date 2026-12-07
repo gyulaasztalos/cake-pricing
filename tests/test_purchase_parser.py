@@ -272,3 +272,82 @@ def test_bookmarklet_is_valid_javascript(tmp_path):
     script = tmp_path / "bm.js"
     script.write_text(urllib.parse.unquote(bookmarklet_href().removeprefix("javascript:")))
     subprocess.run(["node", "--check", str(script)], check=True)  # noqa: S603, S607  # nosec
+
+
+_BOOKMARKLET_HARNESS = r"""
+const answers = JSON.parse(process.env.ANSWERS);
+const failId = process.env.FAIL_ID;
+const log = { alerts: [], prompts: 0, downloaded: null };
+const items = [
+  { id: "t3", date: "2026-12-02T10:00:00+00:00" },
+  { id: "t2", date: "2026-11-05T10:00:00+00:00" },
+  { id: "t1", date: "2026-10-01T10:00:00+00:00" },
+];
+globalThis.location = { hostname: "www.lidl.hu" };
+globalThis.prompt = () => { log.prompts++; return answers.shift() ?? null; };
+globalThis.alert = (m) => log.alerts.push(String(m));
+globalThis.fetch = async (url) => {
+  const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+  const page = /page=(\d+)/.exec(url);
+  if (page) return ok({ items: page[1] === "1" ? items : [] });
+  const id = /tickets\/([^?]+)/.exec(url)[1];
+  if (id === failId) {
+    return { ok: false, status: 500, json: async () => { throw new Error("html"); } };
+  }
+  return ok({ ticket: { htmlPrintedReceipt: "<pre>" + id + "</pre>" } });
+};
+globalThis.Blob = class { constructor(parts) { this.text = parts.join(""); } };
+globalThis.URL.createObjectURL = (b) => { log.downloaded = JSON.parse(b.text); return "blob:x"; };
+globalThis.document = {
+  createElement: () => ({ click() {}, remove() {} }),
+  body: { appendChild() {} },
+};
+"""
+
+
+def _run_bookmarklet(tmp_path, answers, fail_id=""):
+    import os
+
+    from app.routers.purchases import bookmarklet_href
+
+    code = urllib.parse.unquote(bookmarklet_href().removeprefix("javascript:"))
+    script = tmp_path / "run.mjs"
+    # The bookmarklet is one async IIFE; await it by wrapping its body's promise.
+    script.write_text(
+        _BOOKMARKLET_HARNESS
+        + "await "
+        + code.rstrip(";")
+        + ";\nprocess.stdout.write(JSON.stringify(log));\n"
+    )
+    env = {**os.environ, "ANSWERS": json.dumps(answers), "FAIL_ID": fail_id}
+    done = subprocess.run(  # noqa: S603  # nosec B603
+        ["node", str(script)],  # noqa: S607  # nosec B607
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    return json.loads(done.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="requires node")
+def test_bookmarklet_accepts_a_hungarian_date_and_exports_from_that_day(tmp_path):
+    log = _run_bookmarklet(tmp_path, ["2026. 11. 1."])
+    assert log["downloaded"]["since"] == "2026-11-01"
+    assert [t["id"] for t in log["downloaded"]["tickets"]] == ["t3", "t2"]  # t1 is older
+    assert log["alerts"][-1].startswith("2 ")
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="requires node")
+def test_bookmarklet_reprompts_on_a_date_it_cannot_read(tmp_path):
+    log = _run_bookmarklet(tmp_path, ["tegnap", "2026-12-1"])
+    assert log["prompts"] == 2
+    assert log["downloaded"]["since"] == "2026-12-01"
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="requires node")
+def test_bookmarklet_downloads_nothing_when_a_receipt_fails(tmp_path):
+    # A half export would look complete; the chef must be told instead.
+    log = _run_bookmarklet(tmp_path, ["2026-01-01"], fail_id="t2")
+    assert log["downloaded"] is None
+    assert "HTTP 500" in log["alerts"][-1]

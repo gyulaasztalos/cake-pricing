@@ -47,7 +47,7 @@ def bookmarklet_href() -> str:
     """lidl-export.js as a one-line javascript: URL, with the i18n texts filled in."""
     code = _BOOKMARKLET_SRC.read_text(encoding="utf-8")
     code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)  # the header comment
-    for key in ("wrong_site", "since", "failed", "done"):
+    for key in ("wrong_site", "since", "bad_date", "failed", "done"):
         code = code.replace(f"__{key.upper()}__", json.dumps(t(f"purchases.bm_{key}")))
     one_line = " ".join(part.strip() for part in code.splitlines() if part.strip())
     return "javascript:" + urllib.parse.quote(one_line, safe="")
