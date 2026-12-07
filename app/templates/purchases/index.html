@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ t('purchases.title') }} · {{ t('app.title') }}{% endblock %}
+{% block heading %}{{ t('purchases.title') }}{% endblock %}
+{% block content %}
+{% set q = imported %}
+{% if q.get('receipts') %}
+<p class="cp-pi-note" role="status" data-result="imported">
+  {{ t('purchases.imported') | format(q.get('receipts'), q.get('new'), q.get('updated')) }}
+  {% if q.get('unreconciled', '0') != '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.unreconciled') | format(q.get('unreconciled')) }}{% endif %}
+  {% if q.get('feed') == '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.feed_unavailable') }}{% endif %}
+</p>
+{% elif q.get('skipped') %}
+<p class="cp-pi-note" role="status" data-result="linked">{{ t('purchases.linked') | format(q.get('linked', '0')) }}
+  {% if q.get('skipped') != '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.skipped') | format(q.get('skipped')) }}{% endif %}</p>
+{% elif q.get('applied') %}
+<p class="cp-pi-note" role="status" data-result="applied">{{ t('purchases.applied') | format(q.get('applied'), q.get('ids', '0')) }}</p>
+{% endif %}
+
+<article>
+  <header><strong>{{ t('purchases.import') }}</strong></header>
+  <ol class="cp-pi-steps">
+    <li>{{ t('purchases.step_bookmark') }}
+      <a role="button" class="outline" href="{{ bookmarklet }}" data-bookmarklet
+         onclick="alert({{ t('purchases.bm_drag')|tojson }});return false">{{ m.icon('bookmark') }} {{ t('purchases.bm_name') }}</a></li>
+    <li>{{ t('purchases.step_open') }} <a href="https://www.lidl.hu/mre/purchase-history" target="_blank" rel="noopener">www.lidl.hu/mre/purchase-history</a></li>
+    <li>{{ t('purchases.step_click') }}{% if latest_purchase %} <span class="cp-muted">({{ t('purchases.latest') }}: {{ latest_purchase.strftime('%Y-%m-%d') }})</span>{% endif %}</li>
+    <li>{{ t('purchases.step_upload') }}</li>
+  </ol>
+  {% if error %}<p class="cp-pi-error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="/purchases/import" enctype="multipart/form-data" class="cp-pi-upload">
+    <input type="file" name="file" accept="application/json,.json" required>
+    <button type="submit">{{ m.icon('upload') }} {{ t('purchases.upload') }}</button>
+  </form>
+</article>
+
+<article id="proposals">
+  <header><strong>{{ t('purchases.proposals') }}</strong></header>
+  {% if price_props or id_props %}
+  <form method="post" action="/purchases/apply">
+    <ul class="cp-pi-list">
+      {% for p in id_props %}
+      <li class="cp-pi-row{{ '' if p.usable else ' is-suspicious' }}" data-proposal="id">
+        <label><input type="checkbox" name="setid" value="{{ p.component.id }}" {{ 'checked' if p.usable else 'disabled' }}>
+          <strong>{{ p.component.name }}</strong> <span class="cp-muted">· {{ p.component.group.name }}</span></label>
+        <span>{{ t('purchases.set_id') }} <code>{{ p.arfigyelo_id }}</code></span>
+        {% if p.usable %}
+        <small class="cp-muted">{{ t('purchases.rebase') | format(p.base_amount|amount ~ ' ' ~ p.component.unit, p.base_price|huf) }} · {{ p.article.name }}</small>
+        {% else %}
+        <small>{{ t('purchases.rebase_unusable') | format(p.article.arfigyelo_unit or '?', p.component.unit) }}</small>
+        {% endif %}
+      </li>
+      {% endfor %}
+      {% for p in price_props %}
+      <li class="cp-pi-row{{ '' if p.ticked else ' is-suspicious' }}" data-proposal="price">
+        <label><input type="checkbox" name="price" value="{{ p.component.id }}" {{ 'checked' if p.ticked }}>
+          <strong>{{ p.component.name }}</strong> <span class="cp-muted">· {{ p.component.group.name }}</span></label>
+        <span>{{ p.base_amount|amount }} {{ p.component.unit }}:
+          {% if p.old_price is not none %}{{ p.old_price|huf }} → {% endif %}<strong>{{ p.new_price|huf }}</strong>
+          {% if p.suspicious %}<span class="cp-badge is-warn" title="{{ t('purchases.suspicious_hint') }}">{{ t('purchases.suspicious') }}</span>{% endif %}
+          {% if p.pack_guessed %}<a class="cp-badge is-warn" href="#link-{{ p.component.id }}" title="{{ t('purchases.guessed_hint') }}">{{ t('purchases.guessed') }}</a>{% endif %}</span>
+        <small class="cp-muted">{{ p.article.name }} · {{ p.article.last_unit_price|huf }}{{ ' / kg' if p.article.weighed }} · {{ t('purchases.pack') }} {{ p.pack_amount|amount }} {{ p.component.unit }} · {{ p.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
+      </li>
+      {% endfor %}
+    </ul>
+    <button type="submit">{{ t('purchases.apply') }}</button>
+  </form>
+  {% else %}
+  <p class="cp-muted">{{ t('purchases.no_proposals') }}</p>
+  {% endif %}
+</article>
+
+<article id="suggestions">
+  <header><strong>{{ t('purchases.link_title') }}</strong></header>
+  <p class="cp-muted">{{ t('purchases.link_hint') }}</p>
+  {% if suggestions %}
+  <form method="post" action="/purchases/links">
+    <ul class="cp-pi-list">
+      {% for s in suggestions %}
+      {% set a = s.article %}
+      {% set best = s.suggestions[0].component %}
+      <li class="cp-pi-row" data-article="{{ a.external_id }}">
+        <input type="hidden" name="article" value="{{ a.id }}">
+        <span><strong>{{ a.name }}</strong> <span class="cp-muted">· {{ a.last_unit_price|huf }}{{ ' / kg' if a.weighed }} · {{ a.last_purchase_at.strftime('%Y-%m-%d') }}</span>
+          {% if a.arfigyelo_id %}<span class="cp-badge is-ok" title="{{ t('purchases.in_feed_hint') }}">Ⓐ</span>{% endif %}</span>
+        <div class="cp-pi-fields">
+          <select name="component_{{ a.id }}" aria-label="{{ t('purchases.component') }}" onchange="cpPiChoose(this)">
+            <option value="">{{ t('purchases.choose') }}</option>
+            {% for sg in s.suggestions %}
+            {% set dp, guess = default_pack(a, sg.component, base_amounts.get(sg.component.id)) %}
+            <option value="{{ sg.component.id }}" data-unit="{{ sg.component.unit }}" data-pack="{{ dp|amount if dp else '' }}" data-guess="{{ 1 if guess else '' }}"
+                    {{ 'selected' if loop.first and sg.score >= strong }}>{{ sg.component.name }} · {{ sg.component.group.name }} ({{ (sg.score * 100)|round|int }}%)</option>
+            {% endfor %}
+            <option value="more">{{ t('purchases.other_component') }}</option>
+          </select>
+          <label class="cp-pi-pack">{{ t('purchases.pack') }}
+            {% set top = s.suggestions[0] %}{% set preset = top.score >= strong %}
+            {% set dp, guess = default_pack(a, top.component, base_amounts.get(top.component.id)) if preset else (none, false) %}
+            <input type="hidden" name="guess_{{ a.id }}" value="{{ 1 if guess else '' }}">
+            <input type="text" inputmode="decimal" name="pack_{{ a.id }}" size="6" oninput="this.dataset.touched=1;cpPiGuess(this,false)"
+                   value="{{ dp|amount if dp else '' }}" {{ 'data-guess=1' if guess }}><span class="cp-muted">{{ top.component.unit if preset else '' }}</span>
+            <small class="cp-pi-guess" {{ '' if guess else 'hidden' }}>{{ t('purchases.pack_guess') }}</small></label>
+          <label class="cp-pi-ignore"><input type="checkbox" name="ignore_{{ a.id }}" value="1"> {{ t('purchases.ignore') }}</label>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    <button type="submit">{{ t('purchases.save_links') }}</button>
+  </form>
+  {# ONE copy of every eligible component, cloned into a row's select only when the
+     chef picks "Másik összetevő…" — repeating it in every row made the page MBs. #}
+  <template id="cp-pi-components">
+    {% for c in components %}<option value="{{ c.id }}" data-unit="{{ c.unit }}">{{ c.name }} · {{ c.group.name }}</option>{% endfor %}
+  </template>
+  <script>
+    function cpPiChoose(sel) {
+      if (sel.value === 'more') {
+        var opts = document.getElementById('cp-pi-components').content.cloneNode(true);
+        sel.querySelector('option[value="more"]').remove();
+        sel.appendChild(opts);
+        sel.value = '';
+      }
+      var o = sel.selectedOptions[0], row = sel.closest('.cp-pi-row');
+      var pack = row.querySelector('input[name^="pack_"]');
+      if (!pack.dataset.touched) {
+        pack.value = (o && o.dataset.pack) || '';
+        cpPiGuess(pack, !!(o && o.dataset.guess));
+      }
+      pack.nextElementSibling.textContent = (o && o.dataset.unit) || '';
+    }
+    function cpPiGuess(pack, on) {
+      var box = pack.closest('.cp-pi-pack');
+      box.querySelector('.cp-pi-guess').hidden = !on;
+      box.querySelector('input[name^="guess_"]').value = on ? '1' : '';
+    }
+  </script>
+  {% else %}
+  <p class="cp-muted">{{ t('purchases.no_suggestions') }}</p>
+  {% endif %}
+  {% if not weak %}<a href="/purchases?weak=1#suggestions">{{ t('purchases.more_suggestions') }}</a>
+  {% else %}<a href="/purchases#suggestions">{{ t('purchases.fewer_suggestions') }}</a>{% endif %}
+</article>
+
+<article id="links">
+  <header><strong>{{ t('purchases.links') }}</strong></header>
+  {% if links %}
+  <ul class="cp-pi-list">
+    {% for ln in links %}
+    <li class="cp-pi-row{{ ' is-suspicious' if ln.pack_guessed }}" data-link="{{ ln.id }}" id="link-{{ ln.component_id }}">
+      <span><strong>{{ ln.component.name }}</strong> <span class="cp-muted">· {{ ln.component.group.name }}</span>
+        {% if ln.component.product_id %}<span class="cp-badge is-ok" title="{{ t('components.price_synced') }}">Ⓐ</span>{% endif %}</span>
+      <small class="cp-muted">{{ ln.article.name }} · {{ ln.article.last_unit_price|huf }}{{ ' / kg' if ln.article.weighed }} · {{ ln.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
+      <div class="cp-pi-fields">
+        <form method="post" action="/purchases/links/{{ ln.id }}/pack" class="cp-pi-inline">
+          <label class="cp-pi-pack">{{ t('purchases.pack') }}
+            <input type="text" inputmode="decimal" name="pack" size="6" value="{{ ln.pack_amount|amount }}"> <span class="cp-muted">{{ ln.component.unit }}</span>
+            {% if ln.pack_guessed %}<small class="cp-pi-guess">{{ t('purchases.pack_guess') }}</small>{% endif %}</label>
+          <button type="submit" class="outline">{{ t('action.save') }}</button>
+        </form>
+        <form method="post" action="/purchases/links/{{ ln.id }}/delete" class="cp-pi-inline">
+          <button type="submit" class="outline secondary" title="{{ t('purchases.unlink') }}">{{ m.icon('unlink') }}</button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="cp-muted">{{ t('purchases.no_links') }}</p>
+  {% endif %}
+</article>
+{% endblock %}

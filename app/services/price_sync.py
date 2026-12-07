@@ -162,10 +162,15 @@ def _current_open_price(session: Session, component_id: int) -> ComponentPrice |
     ).first()
 
 
-def _apply_price_change(session: Session, open_row: ComponentPrice, new_price: Decimal) -> None:
+def apply_price_change(
+    session: Session,
+    open_row: ComponentPrice,
+    new_price: Decimal,
+    base_amount: Decimal | None = None,
+) -> None:
     """Temporal price change (§3.4): close the open row and insert a new one at
-    the same instant, carrying the existing base_amount and just moving the
-    price. Mirrors the manual change_price endpoint."""
+    the same instant, carrying the existing base_amount (unless a new one is
+    given) and moving the price. Mirrors the manual change_price endpoint."""
     now = dt.datetime.now(dt.UTC)
     # The open row's effective_date came from the DB's now() (transaction time);
     # a small clock skew between the DB and this process could otherwise leave
@@ -177,7 +182,7 @@ def _apply_price_change(session: Session, open_row: ComponentPrice, new_price: D
     session.add(
         ComponentPrice(
             component_id=open_row.component_id,
-            base_amount=open_row.base_amount,
+            base_amount=open_row.base_amount if base_amount is None else base_amount,
             base_price=new_price,
             effective_date=now,
         )
@@ -222,7 +227,7 @@ def run_sync(session: Session, prices: dict[str, FeedPrice]) -> SyncResult:
             )
             result.changes.append(PriceChange(comp.id, comp.name, None, new_price))
         elif open_row.base_price != new_price:
-            _apply_price_change(session, open_row, new_price)
+            apply_price_change(session, open_row, new_price)
             result.changes.append(PriceChange(comp.id, comp.name, old_price, new_price))
     return result
 

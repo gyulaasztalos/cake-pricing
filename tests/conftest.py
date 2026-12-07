@@ -43,7 +43,8 @@ def _reset_db() -> None:
         s.execute(
             text(
                 "TRUNCATE groups, components, component_prices, customers, offers, "
-                "offer_components, recipes, recipe_items, stock_movements RESTART IDENTITY CASCADE"
+                "offer_components, recipes, recipe_items, stock_movements, "
+                "purchase_articles, purchase_links RESTART IDENTITY CASCADE"
             )
         )
         s.execute(

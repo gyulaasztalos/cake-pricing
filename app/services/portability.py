@@ -40,6 +40,8 @@ from app.models import (
     Offer,
     OfferComponent,
     OfferPayment,
+    PurchaseArticle,
+    PurchaseLink,
     Recipe,
     RecipeItem,
     StockMovement,
@@ -59,6 +61,9 @@ _ORDER = [
     ("recipes", Recipe),
     ("recipe_items", RecipeItem),
     ("stock_movements", StockMovement),
+    # Vásárlások (0012): articles first, links reference articles + components.
+    ("purchase_articles", PurchaseArticle),
+    ("purchase_links", PurchaseLink),
 ]
 
 

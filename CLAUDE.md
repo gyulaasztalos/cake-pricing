@@ -42,10 +42,11 @@ hang.
   `entry_date`**. **Cost is never stored** — it's computed by SQL views
   (`v_offer_line_cost`, `v_offer_cost`) mirrored in
   [`app/services/pricing.py`](app/services/pricing.py).
-- **9 tables** ([`app/models.py`](app/models.py) / [`schema.sql`](schema.sql)):
+- **Tables** ([`app/models.py`](app/models.py) / [`schema.sql`](schema.sql)):
   `groups`, `components`, `component_prices` (append-only), `customers`,
-  `offers`, `offer_components`, `recipes`/`recipe_items`, `stock_movements`
-  (append-only), `price_sync_state` (singleton).
+  `offers`, `offer_components`, `offer_payments`, `recipes`/`recipe_items`,
+  `stock_movements` (append-only), `price_sync_state` + `app_settings`
+  (singletons), `purchase_articles`/`purchase_links` (Vásárlások).
 - Routers under `app/routers/` (one per domain area); services under
   `app/services/`; the external write path is
   [`app/routers/intake.py`](app/routers/intake.py) (`POST /api/intake/offers`,
@@ -71,7 +72,7 @@ hang.
 - **Append-only tables** (`component_prices`, `stock_movements`): correct by
   inserting a new row (new window / correction movement), never update in place.
   A price change (manual or the sync job) closes the open window (`expiration_date
-  = now`) and inserts a new one — see `change_price` / `price_sync._apply_price_change`.
+  = now`) and inserts a new one — see `change_price` / `price_sync.apply_price_change`.
 - **Hungarian numbers**: amount/price inputs are `type=text inputmode=decimal`,
   parsed by `decimal_hu()` in `_helpers.py` (comma + spaces); the `amount` filter
   trims trailing zeros for display.
@@ -266,6 +267,17 @@ hang.
   columns are NULL = built-in default (`documents.DEFAULT_*`). The two PDF
   buttons must stay AFTER Save in the form (Enter fires the first submit button).
   The runtime image needs Pango + a font (`Dockerfile`, and the CI apt step).
+- **Vásárlások: one price source per component.** A component WITH a `product_id`
+  belongs to the árfigyelő sync; receipts never price it and it is not offered for
+  linking. A receipt price is applied only if the purchase is NEWER than the
+  current price, is the SHELF price (never the coupon price), and goes through the
+  chef's review (±50% and `pack_guessed` arrive unticked). Handing a component to
+  the sync must REBASE it to the feed's pack (`_id_proposal`): the sync writes the
+  feed's pack price against the base amount. **No receipt is ever stored** — only
+  `purchase_articles` (latest shelf price per article). The bookmarklet only
+  downloads a file on lidl.hu; never add a Lidl login/token to the app. Parser
+  rules in `receipts_lidl.py` each come from a real-receipt failure — keep the
+  reconciliation (lines = RÉSZÖSSZEG) green before changing them.
 - **Calendar money**: unpaid → final price; partly paid → "paid / final" +
   method(s); fully paid → paid + method(s) (`calendar.money_line`, shared by the
   month view and the .ics description).

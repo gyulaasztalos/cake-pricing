@@ -1,0 +1,197 @@
+"""Vásárlások — upload a receipt export, link articles to components once, review
+and apply the price changes. Rules and rationale: app/services/purchases.py."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import urllib.parse
+from decimal import Decimal
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.config import settings
+from app.db import get_session
+from app.i18n import t
+from app.models import Component, PurchaseArticle, PurchaseLink
+from app.routers._helpers import decimal_hu, get_or_404, see_other
+from app.services import price_sync, receipts_lidl
+from app.services import purchases as svc
+from app.templating import templates
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # a full multi-year lidl.hu history is ~6 MB
+
+
+def _feed_catalog() -> dict[str, svc.FeedPack] | None:
+    """Today's árfigyelő ids → packs, or None when it cannot be read. Never fatal:
+    the import still works, it just cannot tell which articles the sync covers."""
+    try:
+        return svc.arfigyelo_catalog(price_sync.fetch_xlsx(settings.price_sync_url))
+    except Exception:
+        logger.warning("purchase import: árfigyelő not reachable", exc_info=True)
+        return None
+
+
+_BOOKMARKLET_SRC = Path(__file__).resolve().parent.parent / "static" / "js" / "lidl-export.js"
+
+
+def bookmarklet_href() -> str:
+    """lidl-export.js as a one-line javascript: URL, with the i18n texts filled in."""
+    code = _BOOKMARKLET_SRC.read_text(encoding="utf-8")
+    code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)  # the header comment
+    for key in ("wrong_site", "since", "failed", "done"):
+        code = code.replace(f"__{key.upper()}__", json.dumps(t(f"purchases.bm_{key}")))
+    one_line = " ".join(part.strip() for part in code.splitlines() if part.strip())
+    return "javascript:" + urllib.parse.quote(one_line, safe="")
+
+
+def _page_ctx(request: Request, session: Session, weak: bool) -> dict:
+    price_props, id_props = svc.proposals(session)
+    components = svc.eligible_components(session)
+    links = list(
+        session.scalars(
+            select(PurchaseLink)
+            .options(selectinload(PurchaseLink.article), selectinload(PurchaseLink.component))
+            .join(PurchaseLink.component)
+            .order_by(Component.name, PurchaseLink.id)
+        )
+    )
+    latest = session.scalar(
+        select(PurchaseArticle.last_purchase_at)
+        .order_by(PurchaseArticle.last_purchase_at.desc())
+        .limit(1)
+    )
+    return {
+        "active_nav": "purchases",
+        "bookmarklet": bookmarklet_href(),
+        "price_props": price_props,
+        "id_props": id_props,
+        "suggestions": svc.link_suggestions(session, svc.WEAK_MATCH if weak else svc.STRONG_MATCH),
+        "components": components,  # one shared copy (a <template>)
+        "base_amounts": svc.base_amounts(session, [c.id for c in components]),
+        "default_pack": svc.default_pack,
+        "links": links,
+        "latest_purchase": latest,
+        "weak": weak,
+        "strong": svc.STRONG_MATCH,
+        "imported": request.query_params,
+        "error": None,
+    }
+
+
+@router.get("/purchases", response_class=HTMLResponse)
+def purchases_page(request: Request, weak: bool = False, session: Session = Depends(get_session)):
+    return templates.TemplateResponse(
+        request, "purchases/index.html", _page_ctx(request, session, weak)
+    )
+
+
+@router.post("/purchases/import", response_class=HTMLResponse)
+async def import_file(
+    request: Request, file: UploadFile = File(...), session: Session = Depends(get_session)
+):
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    try:
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise receipts_lidl.ReceiptFormatError("file too large")
+        receipts = list(receipts_lidl.parse_export(json.loads(raw.decode("utf-8"))))
+    except (UnicodeDecodeError, json.JSONDecodeError, receipts_lidl.ReceiptFormatError) as exc:
+        logger.info("purchase import refused: %s", exc)
+        ctx = _page_ctx(request, session, weak=False)
+        ctx["error"] = t("purchases.bad_file")
+        return templates.TemplateResponse(request, "purchases/index.html", ctx, status_code=422)
+    result = svc.import_receipts(session, receipts_lidl.SOURCE, receipts, _feed_catalog())
+    query = urllib.parse.urlencode(
+        {
+            "receipts": result.receipts,
+            "new": result.new_articles,
+            "updated": result.updated_articles,
+            "unreconciled": result.unreconciled,
+            "feed": int(result.arfigyelo_checked),
+        }
+    )
+    return see_other(session, f"/purchases?{query}")
+
+
+_ID = re.compile(r"[0-9]{1,18}")
+_MAX_PACK = Decimal("999999999")  # purchase_links.pack_amount is NUMERIC(12, 3)
+
+
+def _id(raw: object) -> int | None:
+    """A posted id, or None for anything that is not a plain positive integer."""
+    text = raw if isinstance(raw, str) else ""
+    return int(text) if _ID.fullmatch(text) else None
+
+
+def _pack(raw: object) -> Decimal | None:
+    """A posted pack size (Hungarian decimal comma), or None if unusable."""
+    value = decimal_hu(raw) if isinstance(raw, str) else None
+    if value is None or not value.is_finite() or not 0 < value <= _MAX_PACK:
+        return None
+    value = value.quantize(Decimal("0.001"))
+    return value if value > 0 else None  # 0,0001 rounds to 0: refused, not stored
+
+
+@router.post("/purchases/links")
+async def save_links(request: Request, session: Session = Depends(get_session)):
+    """One row per suggested article: component_<id> + pack_<id>, or ignore_<id>.
+    Rows left empty are skipped; an invalid pack skips that row only."""
+    form = await request.form()
+    eligible = {c.id: c for c in svc.eligible_components(session)}
+    linked = skipped = 0
+    for raw_id in form.getlist("article"):
+        article_id = _id(raw_id)
+        article = session.get(PurchaseArticle, article_id) if article_id else None
+        if article is None:
+            continue
+        if form.get(f"ignore_{article.id}"):
+            article.ignored = True
+            continue
+        component_id = _id(form.get(f"component_{article.id}"))
+        component = eligible.get(component_id) if component_id else None
+        if component is None:
+            continue  # "nem rendelem össze": left for later
+        pack = _pack(form.get(f"pack_{article.id}"))
+        if pack is None:
+            skipped += 1  # a component without a usable pack size: reported, not guessed
+            continue
+        # "1" only while the pack field still holds the form's guess (the JS clears
+        # it on any edit); a guessed pack keeps its price proposals unticked.
+        guessed = form.get(f"guess_{article.id}") == "1"
+        svc.link(session, article, component, pack, guessed=guessed)
+        linked += 1
+    return see_other(session, f"/purchases?linked={linked}&skipped={skipped}#suggestions")
+
+
+@router.post("/purchases/apply")
+def apply_proposals(
+    price: list[int] = Form(default=[]),
+    setid: list[int] = Form(default=[]),
+    session: Session = Depends(get_session),
+):
+    changed, ids = svc.apply(session, set(price), set(setid))
+    return see_other(session, f"/purchases?applied={changed}&ids={ids}")
+
+
+@router.post("/purchases/links/{link_id:int}/delete")
+def delete_link(link_id: int, session: Session = Depends(get_session)):
+    session.delete(get_or_404(session, PurchaseLink, link_id))
+    return see_other(session, "/purchases")
+
+
+@router.post("/purchases/links/{link_id:int}/pack")
+def update_pack(link_id: int, pack: str = Form(""), session: Session = Depends(get_session)):
+    link = get_or_404(session, PurchaseLink, link_id)
+    value = _pack(pack)
+    if value is not None:
+        link.pack_amount = value
+        link.pack_guessed = False  # the chef has now looked at it
+    return see_other(session, "/purchases")

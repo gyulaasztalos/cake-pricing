@@ -395,6 +395,7 @@ MOBILE_PAGES = [
     "/customers/new",
     "/components",
     "/components/new",
+    "/purchases",
     "/recipes",
     "/inventory",
     "/inventory/receive",
@@ -433,6 +434,63 @@ def test_no_layout_escapes_the_phone_viewport(page: Page, clean_db, seed_compone
       return out;
     }""")
     assert not offenders, f"{path} overflows 390px: {offenders[:5]}"
+
+
+def test_purchases_page_with_content_fits_the_phone(page: Page, clean_db, seed_component):
+    """The MOBILE_PAGES sweep sees an EMPTY Vásárlások page; with suggestions,
+    proposals and links it is the densest form in the app (long upper-case
+    receipt names, a select + pack field + checkbox per row)."""
+    import datetime as dt
+    from decimal import Decimal
+
+    from app.db import SessionLocal
+    from app.models import Component, PurchaseArticle
+    from app.services import purchases
+    from app.services.receipts_lidl import Receipt, ReceiptLine
+
+    seed_component("Mascarpone", "Töltelék", "g", "ingredient", "250", "700")
+    seed_component("Laktózmentes mascarpone", "Töltelék", "g", "ingredient", "250", "700")
+    seed_component("Tojás", "Piskóta", "db", "ingredient", "1", "85")
+    when = dt.datetime.now(dt.UTC) + dt.timedelta(days=1)
+    lines = [
+        ReceiptLine("6009177", "MASCARPONE", Decimal(1), Decimal(699), Decimal(699), False),
+        ReceiptLine("6009178", "MASCARPONE LAKTÓZM", Decimal(1), Decimal(749), Decimal(749), False),
+        ReceiptLine("0003031", "FRISS TOJÁS 30DB", Decimal(1), Decimal(1759), Decimal(1759), False),
+    ]
+    s = SessionLocal()
+    try:
+        purchases.import_receipts(
+            s,
+            "lidl",
+            [Receipt("r1", when, lines, Decimal(3207))],
+            {"lidl-0003031": (Decimal(30), "db")},
+        )
+        masc = s.query(Component).filter_by(name="Mascarpone").one()
+        eggs = s.query(Component).filter_by(name="Tojás").one()
+        for ext, comp, pack in (("6009177", masc, "250"), ("0003031", eggs, "1")):
+            art = s.query(PurchaseArticle).filter_by(external_id=ext).one()
+            purchases.link(s, art, comp, Decimal(pack), guessed=True)
+        s.commit()
+    finally:
+        s.close()
+
+    page.set_viewport_size({"width": 390, "height": 800})
+    page.goto("/purchases")
+    page.wait_for_timeout(250)
+    assert page.locator("[data-proposal]").count() == 2  # a price + a handover
+    assert page.locator("[data-article]").count() == 1  # the lactose-free one
+    offenders = page.evaluate("""() => {
+      const vw = innerWidth, out = [];
+      document.querySelectorAll('body *').forEach(el => {
+        const r = el.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2) return;
+        if (getComputedStyle(el).visibility === 'hidden') return;
+        if (el.closest('.cp-sidebar')) return;
+        if (r.left < -1 || r.right > vw + 1) out.push(el.tagName.toLowerCase());
+      });
+      return out;
+    }""")
+    assert not offenders, offenders[:5]
 
 
 @pytest.mark.parametrize("width", [390, 1280])

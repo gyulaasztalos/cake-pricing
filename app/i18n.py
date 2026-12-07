@@ -23,6 +23,7 @@ HU: dict[str, str] = {
     "nav.calendar": "Naptár",
     "nav.stats": "Statisztika",
     "nav.settings": "Beállítások",
+    "nav.purchases": "Vásárlások",
     # generic actions
     "action.new": "Új",
     "action.save": "Mentés",
@@ -40,6 +41,80 @@ HU: dict[str, str] = {
     "common.inactive": "inaktív",
     "common.currency": "Ft",
     "confirm.delete.title": "Biztosan törli?",
+    # purchases (Vásárlások): receipt import → component prices
+    "purchases.title": "Vásárlások",
+    "purchases.import": "Nyugták importálása (Lidl)",
+    "purchases.step_bookmark": "Egyszer: húzd ezt a gombot a böngésző könyvjelzősávjára:",
+    "purchases.bm_name": "Lidl nyugták letöltése",
+    "purchases.bm_drag": (
+        "Ezt a gombot a könyvjelzősávra kell húzni, majd a lidl.hu Nyugtáim oldalán megnyomni."
+    ),
+    "purchases.step_open": "Lépj be a lidl.hu-n, és nyisd meg a Nyugtáim oldalt:",
+    "purchases.step_click": (
+        "Kattints a könyvjelzőre, add meg, melyik naptól kellenek a nyugták, és mentsd a fájlt."
+    ),
+    "purchases.latest": "legutóbbi importált vásárlás",
+    "purchases.step_upload": "Töltsd fel ide a letöltött fájlt:",
+    "purchases.upload": "Feltöltés",
+    "purchases.bad_file": "Ez nem a Lidl könyvjelzővel letöltött nyugtafájl.",
+    "purchases.imported": "%s nyugta beolvasva: %s új termék, %s frissített ár.",
+    "purchases.unreconciled": (
+        "%s nyugta sorai nem adják ki a részösszeget — a Lidl formátuma változhatott, "
+        "ezeknél az árakat érdemes ellenőrizni."
+    ),
+    "purchases.feed_unavailable": (
+        "Az árfigyelő most nem elérhető, ezért nem derült ki, mely termékeket frissíti "
+        "automatikusan. A következő importnál újra megnézzük."
+    ),
+    "purchases.applied": "%s ár módosítva, %s összetevő átadva az árfigyelőnek.",
+    "purchases.proposals": "Árváltozások",
+    "purchases.no_proposals": "Nincs új ár: minden összerendelt összetevő ára naprakész.",
+    "purchases.set_id": "az árfigyelő is közli — Termék azonosító beállítása:",
+    "purchases.suspicious": "±50% felett",
+    "purchases.guessed": "feltételezett kiszerelés",
+    "purchases.guessed_hint": (
+        "A kiszerelés az összetevő alap mennyisége volt, nem a valódi kiszerelés. "
+        "Javítsd az Összerendeléseknél (Mentés), és utána bejelölhető."
+    ),
+    "purchases.rebase": "az alap %s lesz, ára %s (a nyugta szerint), utána az árfigyelő frissíti",
+    "purchases.rebase_unusable": (
+        "Nem adható át: az árfigyelő kiszerelése (%s) nem az összetevő egységében (%s) "
+        "van, így az árfigyelő ára rossz mennyiségre vonatkozna."
+    ),
+    "purchases.suspicious_hint": (
+        "Több mint 50%-os változás — ellenőrizd a kiszerelést, mielőtt bejelölöd."
+    ),
+    "purchases.pack": "Kiszerelés",
+    "purchases.pack_guess": "feltételezés: az összetevő alap mennyisége — ellenőrizd",
+    "purchases.apply": "Kijelöltek mentése",
+    "purchases.link_title": "Új összerendelések",
+    "purchases.link_hint": (
+        "Egyszer kell megadni, melyik vásárolt termék melyik összetevő, és mekkora "
+        "a kiszerelése az összetevő egységében (pl. 250 g). Csak azok az összetevők "
+        "választhatók, amelyeket nem az árfigyelő frissít."
+    ),
+    "purchases.in_feed_hint": (
+        "Az árfigyelő is közli ezt a terméket: az összetevő onnan frissül majd."
+    ),
+    "purchases.component": "Összetevő",
+    "purchases.choose": "— nem rendelem össze —",
+    "purchases.linked": "%s összerendelés mentve.",
+    "purchases.skipped": "%s sor kimaradt, mert nem volt megadva érvényes kiszerelés.",
+    "purchases.other_component": "Másik összetevő…",
+    "purchases.ignore": "nem alapanyag",
+    "purchases.save_links": "Összerendelések mentése",
+    "purchases.no_suggestions": "Nincs több javaslat.",
+    "purchases.more_suggestions": "Gyengébb egyezések mutatása",
+    "purchases.fewer_suggestions": "Csak az erős egyezések",
+    "purchases.links": "Összerendelések",
+    "purchases.no_links": "Még nincs összerendelt termék.",
+    "purchases.unlink": "Összerendelés törlése",
+    "purchases.bm_wrong_site": (
+        "Ezt a lidl.hu Nyugtáim oldalán kell megnyomni (www.lidl.hu/mre/purchase-history)."
+    ),
+    "purchases.bm_since": "Nyugták ettől a naptól (ÉÉÉÉ-HH-NN):",
+    "purchases.bm_failed": "Nem sikerült a nyugták lekérése — be vagy jelentkezve a lidl.hu-n?",
+    "purchases.bm_done": "nyugta letöltve. Töltsd fel a fájlt a Vásárlások oldalon.",
     # groups
     "groups.title": "Csoportok",
     "groups.new": "Új csoport",
