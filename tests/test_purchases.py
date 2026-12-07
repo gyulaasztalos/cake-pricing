@@ -729,3 +729,29 @@ def test_the_selected_components_current_base_and_price_are_shown(clean_db, sess
     _link(session, "6009177", masc, "250")
     links = client.get("/purchases").text.split('id="links"')[1]
     assert "250 g = 700 Ft" in links
+
+
+def test_a_hidden_product_can_be_unhidden(clean_db, session, client):
+    """Owner, testing 1.28.8: "elrejtés (nem alapanyag)" must be undoable."""
+    _component(session, "Mascarpone", "250", "700")
+    _import(session, _receipt(SOON, ("6009177", "MASCARPONE", "699", False)))
+    art = _article(session, "6009177")
+    resp = client.post(
+        "/purchases/links",
+        data={"article": [str(art.id)], f"ignore_{art.id}": "1"},
+        follow_redirects=False,
+    )
+    assert "hidden=1" in resp.headers["location"]
+    assert "1 termék elrejtve" in client.get(resp.headers["location"]).text
+    page = client.get("/purchases").text
+    assert 'data-article="6009177"' not in page  # gone from the suggestions
+    assert 'data-hidden="6009177"' in page  # listed under Elrejtett termékek
+
+    resp = client.post(f"/purchases/articles/{art.id}/unhide", follow_redirects=False)
+    assert resp.status_code == 303
+    session.expire_all()
+    assert _article(session, "6009177").ignored is False
+    page = client.get(resp.headers["location"]).text
+    assert 'data-result="unhidden"' in page
+    assert 'data-article="6009177"' in page and 'data-hidden="6009177"' not in page
+    assert client.post("/purchases/articles/999999/unhide").status_code == 404

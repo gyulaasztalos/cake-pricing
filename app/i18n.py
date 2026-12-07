@@ -111,6 +111,16 @@ HU: dict[str, str] = {
         "Ez a termék nem kell (pl. mosogatószer): mentés után soha többé nem jelenik "
         "meg a javaslatok között. Ha csak most nem akarod összerendelni, hagyd üresen."
     ),
+    "purchases.hidden": "Elrejtett termékek",
+    "purchases.hidden_hint": (
+        "Amit „elrejtés (nem alapanyag)” jelöléssel mentettél. A visszaállított termék "
+        "újra megjelenik a javaslatok között, ha hasonlít egy összetevőre, és a "
+        "keresésben mindenképp."
+    ),
+    "purchases.unhide": "Visszaállítás",
+    "purchases.hidden_count": "%s termék elrejtve; visszaállítani itt lehet:",
+    "purchases.unhidden": "A termék visszaállítva: újra összerendelhető.",
+    "purchases.no_hidden": "Nincs elrejtett termék.",
     "purchases.new_component": "Új alapanyag hozzáadása…",
     "purchases.current_price": "Jelenleg:",
     "purchases.no_price": "még nincs ára",

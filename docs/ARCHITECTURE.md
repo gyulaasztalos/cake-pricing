@@ -411,7 +411,8 @@ as further `source`s.
    box (`?q=`) lists unlinked articles by name with or without a suggestion —
    the only way to reach a product no component resembles yet. Each row shows
    the chosen component's current alap mennyiség = alap ár. "elrejtés (nem
-   alapanyag)" hides an article from all suggestions for good.
+   alapanyag)" hides an article from the suggestions until it is restored under
+   "Elrejtett termékek" (`POST /purchases/articles/{id}/unhide`).
 
 Suggestions score each unlinked article only against components sharing a
 3-letter word fragment with it (`link_suggestions`): all-pairs scoring took 10 s

@@ -13,7 +13,10 @@
 {% elif qp.get('skipped') %}
 <p class="cp-pi-note" role="status" data-result="linked">{{ t('purchases.linked') | format(qp.get('linked', '0')) }}
   {% if qp.get('created', '0') != '0' %}<br>{{ t('purchases.created') | format(qp.get('created')) }}{% endif %}
+  {% if qp.get('hidden', '0') != '0' %}<br>{{ t('purchases.hidden_count') | format(qp.get('hidden')) }} <a href="#hidden">{{ t('purchases.hidden') }}</a>{% endif %}
   {% if qp.get('skipped') != '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.skipped') | format(qp.get('skipped')) }}{% endif %}</p>
+{% elif qp.get('unhidden') %}
+<p class="cp-pi-note" role="status" data-result="unhidden">{{ t('purchases.unhidden') }}</p>
 {% elif qp.get('applied') %}
 <p class="cp-pi-note" role="status" data-result="applied">{{ t('purchases.applied') | format(qp.get('applied'), qp.get('ids', '0')) }}</p>
 {% endif %}
@@ -182,6 +185,28 @@
   {% if not weak %}<a href="/purchases?weak=1#suggestions">{{ t('purchases.more_suggestions') }}</a>
   {% else %}<a href="/purchases#suggestions">{{ t('purchases.fewer_suggestions') }}</a>{% endif %}
   {% endif %}
+</article>
+
+<article id="hidden">
+  {# Collapsed: it only matters when a product was hidden by mistake. #}
+  <details {{ 'open' if imported.get('unhidden') }}>
+    <summary><strong>{{ t('purchases.hidden') }}</strong> <span class="cp-muted">({{ hidden|length }})</span></summary>
+    <p class="cp-muted">{{ t('purchases.hidden_hint') }}</p>
+    {% if hidden %}
+    <ul class="cp-pi-list">
+      {% for a in hidden %}
+      <li class="cp-pi-row" data-hidden="{{ a.external_id }}">
+        <span><strong>{{ a.name }}</strong> <span class="cp-muted">· {{ a.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if a.weighed }} · {{ a.last_purchase_at.strftime('%Y-%m-%d') }}</span></span>
+        <form method="post" action="/purchases/articles/{{ a.id }}/unhide" class="cp-pi-inline">
+          <button type="submit" class="outline">{{ m.icon('eye') }} {{ t('purchases.unhide') }}</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="cp-muted">{{ t('purchases.no_hidden') }}</p>
+    {% endif %}
+  </details>
 </article>
 
 <article id="links">

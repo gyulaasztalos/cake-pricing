@@ -97,6 +97,13 @@ def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> di
         "current": svc.current_prices(session, [c.id for c in components]),
         "default_pack": svc.default_pack,
         "links": links,
+        "hidden": list(
+            session.scalars(
+                select(PurchaseArticle)
+                .where(PurchaseArticle.ignored.is_(True))
+                .order_by(PurchaseArticle.name, PurchaseArticle.id)
+            )
+        ),
         "current_all": svc.current_prices(session, [ln.component_id for ln in links]),
         "latest_purchase": latest,
         "weak": weak,
@@ -182,7 +189,7 @@ async def save_links(request: Request, session: Session = Depends(get_session)):
     form = await request.form()
     eligible = {c.id: c for c in svc.eligible_components(session)}
     groups = {g.id for g in session.scalars(select(Group))}
-    linked = created = skipped = 0
+    linked = created = skipped = hidden = 0
     for raw_id in form.getlist("article"):
         article_id = _id(raw_id)
         article = session.get(PurchaseArticle, article_id) if article_id else None
@@ -190,6 +197,7 @@ async def save_links(request: Request, session: Session = Depends(get_session)):
             continue  # unknown, or linked meanwhile (another tab)
         if form.get(f"ignore_{article.id}"):
             article.ignored = True
+            hidden += 1
             continue
         choice = form.get(f"component_{article.id}")
         pack = _pack(form.get(f"pack_{article.id}"))
@@ -220,7 +228,9 @@ async def save_links(request: Request, session: Session = Depends(get_session)):
         guessed = form.get(f"guess_{article.id}") == "1"
         svc.link(session, article, component, pack, guessed=guessed)
         linked += 1
-    query = urllib.parse.urlencode({"linked": linked, "created": created, "skipped": skipped})
+    query = urllib.parse.urlencode(
+        {"linked": linked, "created": created, "skipped": skipped, "hidden": hidden}
+    )
     return see_other(session, f"/purchases?{query}#suggestions")
 
 
@@ -232,6 +242,14 @@ def apply_proposals(
 ):
     changed, ids = svc.apply(session, set(price), set(setid))
     return see_other(session, f"/purchases?applied={changed}&ids={ids}")
+
+
+@router.post("/purchases/articles/{article_id:int}/unhide")
+def unhide_article(article_id: int, session: Session = Depends(get_session)):
+    """Undo "elrejtés (nem alapanyag)": the article is offered for linking again
+    (in the suggestions if it resembles a component, and always via search)."""
+    get_or_404(session, PurchaseArticle, article_id).ignored = False
+    return see_other(session, f"/purchases?unhidden={article_id}#hidden")
 
 
 @router.post("/purchases/links/{link_id:int}/delete")
