@@ -416,4 +416,15 @@ form.cp-topbar > select[name="year"] { width: auto; }
 .cp-pi-pack input { width: 6rem; }
 .cp-pi-guess { color: #7a4d00; white-space: normal; }
 .cp-pi-ignore { white-space: nowrap; }
+.cp-pi-current { white-space: nowrap; color: var(--pico-muted-color); }
+.cp-pi-current[hidden] { display: none; }
 .cp-pi-inline { display: inline-flex; gap: .5rem; align-items: center; margin: 0; }
+.cp-pi-search { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.cp-pi-search input { flex: 1 1 14rem; min-width: 0; margin: 0; }
+.cp-pi-search button { margin: 0; }
+.cp-pi-new { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: .25rem 0 0;
+  padding: .5rem .75rem; border-left: 3px solid var(--pico-primary); }
+.cp-pi-new[hidden] { display: none; }
+.cp-pi-new label { flex: 1 1 12rem; min-width: 0; margin: 0; }
+.cp-pi-new input, .cp-pi-new select { margin: .25rem 0 0; }
+.cp-pi-new small { flex-basis: 100%; }

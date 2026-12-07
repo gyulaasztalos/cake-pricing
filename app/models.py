@@ -404,6 +404,9 @@ class PurchaseArticle(Base):
     # feed's pack price against the component's base amount.
     arfigyelo_pack: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     arfigyelo_unit: Mapped[str | None] = mapped_column(Text)
+    # The feed's price for that pack (median across chains, like the daily sync;
+    # NULL when the feed's rows disagree too much to trust). A handover writes it.
+    arfigyelo_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     # Chef said "not an ingredient": never suggested again.
     ignored: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     entry_date: Mapped[dt.datetime] = _entry_date()

@@ -3,18 +3,22 @@
 {% block title %}{{ t('purchases.title') }} · {{ t('app.title') }}{% endblock %}
 {% block heading %}{{ t('purchases.title') }}{% endblock %}
 {% block content %}
-{% set q = imported %}
-{% if q.get('receipts') %}
+{% set qp = imported %}
+{% if qp.get('receipts') %}
 <p class="cp-pi-note" role="status" data-result="imported">
-  {{ t('purchases.imported') | format(q.get('receipts'), q.get('new'), q.get('updated')) }}
-  {% if q.get('unreconciled', '0') != '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.unreconciled') | format(q.get('unreconciled')) }}{% endif %}
-  {% if q.get('feed') == '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.feed_unavailable') }}{% endif %}
+  {{ t('purchases.imported') | format(qp.get('receipts'), qp.get('new'), qp.get('updated')) }}
+  {% if qp.get('unreconciled', '0') != '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.unreconciled') | format(qp.get('unreconciled')) }}{% endif %}
+  {% if qp.get('feed') == '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.feed_unavailable') }}{% endif %}
 </p>
-{% elif q.get('skipped') %}
-<p class="cp-pi-note" role="status" data-result="linked">{{ t('purchases.linked') | format(q.get('linked', '0')) }}
-  {% if q.get('skipped') != '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.skipped') | format(q.get('skipped')) }}{% endif %}</p>
-{% elif q.get('applied') %}
-<p class="cp-pi-note" role="status" data-result="applied">{{ t('purchases.applied') | format(q.get('applied'), q.get('ids', '0')) }}</p>
+{% elif qp.get('skipped') %}
+<p class="cp-pi-note" role="status" data-result="linked">{{ t('purchases.linked') | format(qp.get('linked', '0')) }}
+  {% if qp.get('created', '0') != '0' %}<br>{{ t('purchases.created') | format(qp.get('created')) }}{% endif %}
+  {% if qp.get('hidden', '0') != '0' %}<br>{{ t('purchases.hidden_count') | format(qp.get('hidden')) }} <a href="#hidden">{{ t('purchases.hidden') }}</a>{% endif %}
+  {% if qp.get('skipped') != '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.skipped') | format(qp.get('skipped')) }}{% endif %}</p>
+{% elif qp.get('unhidden') %}
+<p class="cp-pi-note" role="status" data-result="unhidden">{{ t('purchases.unhidden') }}</p>
+{% elif qp.get('applied') %}
+<p class="cp-pi-note" role="status" data-result="applied">{{ t('purchases.applied') | format(qp.get('applied'), qp.get('ids', '0')) }}</p>
 {% endif %}
 
 <article>
@@ -45,7 +49,7 @@
           <strong>{{ p.component.name }}</strong> <span class="cp-muted">· {{ p.component.group.name }}</span></label>
         <span>{{ t('purchases.set_id') }} <code>{{ p.arfigyelo_id }}</code></span>
         {% if p.usable %}
-        <small class="cp-muted">{{ t('purchases.rebase') | format(p.base_amount|amount ~ ' ' ~ p.component.unit, p.base_price|huf) }} · {{ p.article.name }}</small>
+        <small class="cp-muted">{{ t('purchases.rebase_feed' if p.from_feed else 'purchases.rebase') | format(p.base_amount|amount ~ ' ' ~ p.component.unit, p.base_price|huf) }} · {{ p.article.name }}</small>
         {% else %}
         <small>{{ t('purchases.rebase_unusable') | format(p.article.arfigyelo_unit or '?', p.component.unit) }}</small>
         {% endif %}
@@ -73,12 +77,20 @@
 <article id="suggestions">
   <header><strong>{{ t('purchases.link_title') }}</strong></header>
   <p class="cp-muted">{{ t('purchases.link_hint') }}</p>
+  <form method="get" action="/purchases#suggestions" class="cp-pi-search" role="search">
+    <input type="search" name="q" value="{{ q }}" placeholder="{{ t('purchases.search_placeholder') }}"
+           aria-label="{{ t('purchases.search_placeholder') }}">
+    <button type="submit" class="outline">{{ m.icon('search') }} {{ t('action.search') }}</button>
+  </form>
+  {% if q %}<p class="cp-muted">{{ t('purchases.search_hint') }} <a href="/purchases#suggestions">{{ t('purchases.search_clear') }}</a></p>{% endif %}
   {% if suggestions %}
   <form method="post" action="/purchases/links">
     <ul class="cp-pi-list">
       {% for s in suggestions %}
       {% set a = s.article %}
-      {% set best = s.suggestions[0].component %}
+      {% set top = s.suggestions[0] if s.suggestions else none %}
+      {% set preset = top is not none and top.score >= strong and not q %}
+      {% set nname, nunit, npack = new_defaults(a) %}
       <li class="cp-pi-row" data-article="{{ a.external_id }}">
         <input type="hidden" name="article" value="{{ a.id }}">
         <span><strong>{{ a.name }}</strong> <span class="cp-muted">· {{ a.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if a.weighed }} · {{ a.last_purchase_at.strftime('%Y-%m-%d') }}</span>
@@ -88,20 +100,40 @@
             <option value="">{{ t('purchases.choose') }}</option>
             {% for sg in s.suggestions %}
             {% set dp, guess = default_pack(a, sg.component, base_amounts.get(sg.component.id)) %}
+            {% set cp = current.get(sg.component.id) %}
             <option value="{{ sg.component.id }}" data-unit="{{ sg.component.unit }}" data-pack="{{ dp|amount if dp else '' }}" data-guess="{{ 1 if guess else '' }}"
-                    {{ 'selected' if loop.first and sg.score >= strong }}>{{ sg.component.name }} · {{ sg.component.group.name }} ({{ (sg.score * 100)|round|int }}%)</option>
+                    data-current="{{ (cp.base_amount|amount ~ ' ' ~ sg.component.unit ~ ' = ' ~ cp.base_price|huf) if cp else t('purchases.no_price') }}"
+                    {{ 'selected' if loop.first and preset }}>{{ sg.component.name }} · {{ sg.component.group.name }} ({{ (sg.score * 100)|round|int }}%)</option>
             {% endfor %}
+            <option value="new" data-pack="{{ npack|amount if npack else '' }}">{{ t('purchases.new_component') }}</option>
             <option value="more">{{ t('purchases.other_component') }}</option>
           </select>
           <label class="cp-pi-pack">{{ t('purchases.pack') }}
-            {% set top = s.suggestions[0] %}{% set preset = top.score >= strong %}
             {% set dp, guess = default_pack(a, top.component, base_amounts.get(top.component.id)) if preset else (none, false) %}
             <input type="hidden" name="guess_{{ a.id }}" value="{{ 1 if guess else '' }}">
             <input type="text" inputmode="decimal" name="pack_{{ a.id }}" size="6" oninput="this.dataset.touched=1;cpPiGuess(this,false)"
                    value="{{ dp|amount if dp else '' }}" {{ 'data-guess=1' if guess }}><span class="cp-muted">{{ top.component.unit if preset else '' }}</span>
             <small class="cp-pi-guess" {{ '' if guess else 'hidden' }}>{{ t('purchases.pack_guess') }}</small></label>
-          <label class="cp-pi-ignore"><input type="checkbox" name="ignore_{{ a.id }}" value="1"> {{ t('purchases.ignore') }}</label>
+          {% set cp = current.get(top.component.id) if preset else none %}
+          <span class="cp-pi-current" {{ '' if preset else 'hidden' }}>{{ t('purchases.current_price') }}
+            <strong>{{ (cp.base_amount|amount ~ ' ' ~ top.component.unit ~ ' = ' ~ cp.base_price|huf) if cp else t('purchases.no_price') }}</strong></span>
+          <label class="cp-pi-ignore" title="{{ t('purchases.ignore_hint') }}"><input type="checkbox" name="ignore_{{ a.id }}" value="1"> {{ t('purchases.ignore') }}</label>
         </div>
+        {# "Új alapanyag hozzáadása": shown only when that option is chosen. #}
+        <fieldset class="cp-pi-new" hidden>
+          <label>{{ t('purchases.new_name') }}
+            <input type="text" name="newname_{{ a.id }}" value="{{ nname }}" maxlength="200"></label>
+          <label>{{ t('components.group') }}
+            <select name="newgroup_{{ a.id }}">
+              <option value="">{{ t('purchases.choose_group') }}</option>
+              {% for g in groups %}<option value="{{ g.id }}" {{ 'selected' if top is not none and top.score >= strong and top.component.group_id == g.id }}>{{ g.name }}</option>{% endfor %}
+            </select></label>
+          <label>{{ t('components.unit') }}
+            <select name="newunit_{{ a.id }}" onchange="cpPiUnit(this)">
+              {% for u in units %}<option value="{{ u }}" {{ 'selected' if u == nunit }}>{{ u }}</option>{% endfor %}
+            </select></label>
+          <small class="cp-muted">{{ t('purchases.new_hint_feed') if a.arfigyelo_id else t('purchases.new_hint') }}</small>
+        </fieldset>
       </li>
       {% endfor %}
     </ul>
@@ -110,7 +142,8 @@
   {# ONE copy of every eligible component, cloned into a row's select only when the
      chef picks "Másik összetevő…" — repeating it in every row made the page MBs. #}
   <template id="cp-pi-components">
-    {% for c in components %}<option value="{{ c.id }}" data-unit="{{ c.unit }}">{{ c.name }} · {{ c.group.name }}</option>{% endfor %}
+    {% for c in components %}{% set cp = current.get(c.id) %}<option value="{{ c.id }}" data-unit="{{ c.unit }}"
+      data-current="{{ (cp.base_amount|amount ~ ' ' ~ c.unit ~ ' = ' ~ cp.base_price|huf) if cp else t('purchases.no_price') }}">{{ c.name }} · {{ c.group.name }}</option>{% endfor %}
   </template>
   <script>
     function cpPiChoose(sel) {
@@ -121,12 +154,23 @@
         sel.value = '';
       }
       var o = sel.selectedOptions[0], row = sel.closest('.cp-pi-row');
+      var isNew = sel.value === 'new', box = row.querySelector('.cp-pi-new');
+      box.hidden = !isNew;
       var pack = row.querySelector('input[name^="pack_"]');
       if (!pack.dataset.touched) {
         pack.value = (o && o.dataset.pack) || '';
         cpPiGuess(pack, !!(o && o.dataset.guess));
       }
-      pack.nextElementSibling.textContent = (o && o.dataset.unit) || '';
+      pack.nextElementSibling.textContent = isNew
+        ? box.querySelector('select[name^="newunit_"]').value
+        : (o && o.dataset.unit) || '';
+      var cur = row.querySelector('.cp-pi-current');
+      cur.hidden = !(o && o.dataset.current);
+      if (!cur.hidden) cur.querySelector('strong').textContent = o.dataset.current;
+      if (isNew) box.querySelector('input[name^="newname_"]').focus();
+    }
+    function cpPiUnit(unitSel) {
+      unitSel.closest('.cp-pi-row').querySelector('.cp-pi-pack .cp-muted').textContent = unitSel.value;
     }
     function cpPiGuess(pack, on) {
       var box = pack.closest('.cp-pi-pack');
@@ -135,10 +179,34 @@
     }
   </script>
   {% else %}
-  <p class="cp-muted">{{ t('purchases.no_suggestions') }}</p>
+  <p class="cp-muted">{{ t('purchases.no_search_results') if q else t('purchases.no_suggestions') }}</p>
   {% endif %}
+  {% if not q %}
   {% if not weak %}<a href="/purchases?weak=1#suggestions">{{ t('purchases.more_suggestions') }}</a>
   {% else %}<a href="/purchases#suggestions">{{ t('purchases.fewer_suggestions') }}</a>{% endif %}
+  {% endif %}
+</article>
+
+<article id="hidden">
+  {# Collapsed: it only matters when a product was hidden by mistake. #}
+  <details {{ 'open' if imported.get('unhidden') }}>
+    <summary><strong>{{ t('purchases.hidden') }}</strong> <span class="cp-muted">({{ hidden|length }})</span></summary>
+    <p class="cp-muted">{{ t('purchases.hidden_hint') }}</p>
+    {% if hidden %}
+    <ul class="cp-pi-list">
+      {% for a in hidden %}
+      <li class="cp-pi-row" data-hidden="{{ a.external_id }}">
+        <span><strong>{{ a.name }}</strong> <span class="cp-muted">· {{ a.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if a.weighed }} · {{ a.last_purchase_at.strftime('%Y-%m-%d') }}</span></span>
+        <form method="post" action="/purchases/articles/{{ a.id }}/unhide" class="cp-pi-inline">
+          <button type="submit" class="outline">{{ m.icon('eye') }} {{ t('purchases.unhide') }}</button>
+        </form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="cp-muted">{{ t('purchases.no_hidden') }}</p>
+    {% endif %}
+  </details>
 </article>
 
 <article id="links">
@@ -149,6 +217,8 @@
     <li class="cp-pi-row{{ ' is-suspicious' if ln.pack_guessed }}" data-link="{{ ln.id }}" id="link-{{ ln.component_id }}">
       <span><strong>{{ ln.component.name }}</strong> <span class="cp-muted">· {{ ln.component.group.name }}</span>
         {% if ln.component.product_id %}<span class="cp-badge is-ok" title="{{ t('components.price_synced') }}">Ⓐ</span>{% endif %}</span>
+      {% set lp = current_all.get(ln.component_id) %}
+      {% if lp %}<span class="cp-pi-current">{{ t('purchases.current_price') }} <strong>{{ lp.base_amount|amount }} {{ ln.component.unit }} = {{ lp.base_price|huf }}</strong></span>{% endif %}
       <small class="cp-muted">{{ ln.article.name }} · {{ ln.article.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if ln.article.weighed }} · {{ ln.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
       <div class="cp-pi-fields">
         <form method="post" action="/purchases/links/{{ ln.id }}/pack" class="cp-pi-inline">

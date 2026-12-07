@@ -467,6 +467,15 @@ def test_purchases_page_with_content_fits_the_phone(page: Page, clean_db, seed_c
         )
         masc = s.query(Component).filter_by(name="Mascarpone").one()
         eggs = s.query(Component).filter_by(name="Tojás").one()
+        hidden = PurchaseArticle(
+            source="lidl",
+            external_id="0006272",
+            name="LEFOLYÓTISZTÍTÓ GÉL EXTRA ERŐS",
+            last_unit_price=Decimal(1699),
+            last_purchase_at=when,
+            ignored=True,
+        )
+        s.add(hidden)
         for ext, comp, pack in (("6009177", masc, "250"), ("0003031", eggs, "1")):
             art = s.query(PurchaseArticle).filter_by(external_id=ext).one()
             purchases.link(s, art, comp, Decimal(pack), guessed=True)
@@ -479,6 +488,12 @@ def test_purchases_page_with_content_fits_the_phone(page: Page, clean_db, seed_c
     page.wait_for_timeout(250)
     assert page.locator("[data-proposal]").count() == 2  # a price + a handover
     assert page.locator("[data-article]").count() == 1  # the lactose-free one
+    # Open the densest state: "Új alapanyag hozzáadása" shows name/group/unit.
+    page.locator("[data-article] select").first.select_option("new")
+    assert page.locator(".cp-pi-new").first.is_visible()
+    assert page.locator(".cp-pi-current").first.is_hidden()  # a new one has no price yet
+    page.locator("#hidden summary").click()  # the Elrejtett termékek list, opened
+    assert page.locator("[data-hidden]").count() == 1
     offenders = page.evaluate("""() => {
       const vw = innerWidth, out = [];
       document.querySelectorAll('body *').forEach(el => {

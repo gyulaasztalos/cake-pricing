@@ -76,6 +76,9 @@ HU: dict[str, str] = {
         "A kiszerelés az összetevő alap mennyisége volt, nem a valódi kiszerelés. "
         "Javítsd az Összerendeléseknél (Mentés), és utána bejelölhető."
     ),
+    "purchases.rebase_feed": (
+        "az alap %s lesz, %s áron (az árfigyelő ára); onnantól az árfigyelő frissíti"
+    ),
     "purchases.rebase": (
         "az alap %s lesz, %s áron (a mostani egységárral); onnantól az árfigyelő frissíti"
     ),
@@ -103,7 +106,40 @@ HU: dict[str, str] = {
     "purchases.linked": "%s összerendelés mentve.",
     "purchases.skipped": "%s sor kimaradt, mert nem volt megadva érvényes kiszerelés.",
     "purchases.other_component": "Másik összetevő…",
-    "purchases.ignore": "nem alapanyag",
+    "purchases.ignore": "elrejtés (nem alapanyag)",
+    "purchases.ignore_hint": (
+        "Ez a termék nem kell (pl. mosogatószer): mentés után soha többé nem jelenik "
+        "meg a javaslatok között. Ha csak most nem akarod összerendelni, hagyd üresen."
+    ),
+    "purchases.hidden": "Elrejtett termékek",
+    "purchases.hidden_hint": (
+        "Amit „elrejtés (nem alapanyag)” jelöléssel mentettél. A visszaállított termék "
+        "újra megjelenik a javaslatok között, ha hasonlít egy összetevőre, és a "
+        "keresésben mindenképp."
+    ),
+    "purchases.unhide": "Visszaállítás",
+    "purchases.hidden_count": "%s termék elrejtve; visszaállítani itt lehet:",
+    "purchases.unhidden": "A termék visszaállítva: újra összerendelhető.",
+    "purchases.no_hidden": "Nincs elrejtett termék.",
+    "purchases.new_component": "Új alapanyag hozzáadása…",
+    "purchases.current_price": "Jelenleg:",
+    "purchases.no_price": "még nincs ára",
+    "purchases.new_name": "Az új alapanyag neve",
+    "purchases.choose_group": "— válassz csoportot —",
+    "purchases.new_hint": (
+        "Mentéskor létrejön az összetevő, ára a nyugta szerinti polcár a megadott kiszerelésre."
+    ),
+    "purchases.new_hint_feed": (
+        "Az árfigyelő is közli ezt a terméket: ha az egység egyezik, az összetevő "
+        "Termék azonosítót kap, és az árfigyelő ára szerint frissül."
+    ),
+    "purchases.created": "%s új alapanyag létrehozva.",
+    "purchases.search_placeholder": "Keresés a vásárolt termékek között (pl. kókusztej)",
+    "purchases.search_hint": (
+        "A találatok között azok is ott vannak, amelyekhez még nincs hasonló összetevő."
+    ),
+    "purchases.search_clear": "Vissza a javaslatokhoz",
+    "purchases.no_search_results": "Nincs ilyen, még összerendeletlen termék.",
     "purchases.save_links": "Összerendelések mentése",
     "purchases.no_suggestions": "Nincs több javaslat.",
     "purchases.more_suggestions": "Gyengébb egyezések mutatása",

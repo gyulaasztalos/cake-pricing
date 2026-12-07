@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.config import settings
 from app.db import get_session
 from app.i18n import t
-from app.models import Component, PurchaseArticle, PurchaseLink
+from app.models import Component, Group, PurchaseArticle, PurchaseLink
 from app.routers._helpers import decimal_hu, get_or_404, see_other
 from app.services import price_sync, receipts_lidl
 from app.services import purchases as svc
@@ -30,11 +30,19 @@ logger = logging.getLogger(__name__)
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # a full multi-year lidl.hu history is ~6 MB
 
 
-def _feed_catalog() -> dict[str, svc.FeedPack] | None:
-    """Today's árfigyelő ids → packs, or None when it cannot be read. Never fatal:
-    the import still works, it just cannot tell which articles the sync covers."""
+FeedData = tuple[dict[str, svc.FeedPack], dict[str, Decimal]]
+
+
+def _feed_catalog() -> FeedData | None:
+    """Today's árfigyelő: ids → packs, and ids → trusted prices (the same median
+    the daily sync writes), or None when it cannot be read. Never fatal: the
+    import still works, it just cannot tell which articles the sync covers."""
     try:
-        return svc.arfigyelo_catalog(price_sync.fetch_xlsx(settings.price_sync_url))
+        data = price_sync.fetch_xlsx(settings.price_sync_url)
+        prices = {
+            pid: feed.value for pid, feed in price_sync.parse_prices(data).items() if feed.reliable
+        }
+        return svc.arfigyelo_catalog(data), prices
     except Exception:
         logger.warning("purchase import: árfigyelő not reachable", exc_info=True)
         return None
@@ -53,7 +61,7 @@ def bookmarklet_href() -> str:
     return "javascript:" + urllib.parse.quote(one_line, safe="")
 
 
-def _page_ctx(request: Request, session: Session, weak: bool) -> dict:
+def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> dict:
     price_props, id_props = svc.proposals(session)
     components = svc.eligible_components(session)
     links = list(
@@ -74,11 +82,29 @@ def _page_ctx(request: Request, session: Session, weak: bool) -> dict:
         "bookmarklet": bookmarklet_href(),
         "price_props": price_props,
         "id_props": id_props,
-        "suggestions": svc.link_suggestions(session, svc.WEAK_MATCH if weak else svc.STRONG_MATCH),
+        "suggestions": (
+            svc.search_articles(session, q)
+            if q.strip()
+            else svc.link_suggestions(session, svc.WEAK_MATCH if weak else svc.STRONG_MATCH)
+        ),
+        "q": q.strip(),
+        "groups": list(session.scalars(select(Group).order_by(Group.sort_order, Group.name))),
+        "units": svc.UNITS,
+        "new_defaults": svc.new_component_defaults,
         "components": components,  # one shared copy (a <template>)
         "base_amounts": svc.base_amounts(session, [c.id for c in components]),
+        # Shown beside the choice, so the chef sees what the link will reprice.
+        "current": svc.current_prices(session, [c.id for c in components]),
         "default_pack": svc.default_pack,
         "links": links,
+        "hidden": list(
+            session.scalars(
+                select(PurchaseArticle)
+                .where(PurchaseArticle.ignored.is_(True))
+                .order_by(PurchaseArticle.name, PurchaseArticle.id)
+            )
+        ),
+        "current_all": svc.current_prices(session, [ln.component_id for ln in links]),
         "latest_purchase": latest,
         "weak": weak,
         "strong": svc.STRONG_MATCH,
@@ -88,9 +114,11 @@ def _page_ctx(request: Request, session: Session, weak: bool) -> dict:
 
 
 @router.get("/purchases", response_class=HTMLResponse)
-def purchases_page(request: Request, weak: bool = False, session: Session = Depends(get_session)):
+def purchases_page(
+    request: Request, weak: bool = False, q: str = "", session: Session = Depends(get_session)
+):
     return templates.TemplateResponse(
-        request, "purchases/index.html", _page_ctx(request, session, weak)
+        request, "purchases/index.html", _page_ctx(request, session, weak, q[:100])
     )
 
 
@@ -111,7 +139,14 @@ def import_file(
         ctx = _page_ctx(request, session, weak=False)
         ctx["error"] = t("purchases.bad_file")
         return templates.TemplateResponse(request, "purchases/index.html", ctx, status_code=422)
-    result = svc.import_receipts(session, receipts_lidl.SOURCE, receipts, _feed_catalog())
+    feed = _feed_catalog()
+    result = svc.import_receipts(
+        session,
+        receipts_lidl.SOURCE,
+        receipts,
+        feed[0] if feed else None,
+        feed[1] if feed else None,
+    )
     query = urllib.parse.urlencode(
         {
             "receipts": result.receipts,
@@ -143,26 +178,48 @@ def _pack(raw: object) -> Decimal | None:
     return value if value > 0 else None  # 0,0001 rounds to 0: refused, not stored
 
 
+_MAX_NAME = 200
+
+
 @router.post("/purchases/links")
 async def save_links(request: Request, session: Session = Depends(get_session)):
-    """One row per suggested article: component_<id> + pack_<id>, or ignore_<id>.
-    Rows left empty are skipped; an invalid pack skips that row only."""
+    """One row per listed article: component_<id> + pack_<id>, or ignore_<id>, or
+    component_<id>=new + newname_/newgroup_/newunit_<id> to create the component.
+    Rows left empty are skipped; an unusable row is skipped AND reported."""
     form = await request.form()
     eligible = {c.id: c for c in svc.eligible_components(session)}
-    linked = skipped = 0
+    groups = {g.id for g in session.scalars(select(Group))}
+    linked = created = skipped = hidden = 0
     for raw_id in form.getlist("article"):
         article_id = _id(raw_id)
         article = session.get(PurchaseArticle, article_id) if article_id else None
-        if article is None:
-            continue
+        if article is None or article.links:
+            continue  # unknown, or linked meanwhile (another tab)
         if form.get(f"ignore_{article.id}"):
             article.ignored = True
+            hidden += 1
             continue
-        component_id = _id(form.get(f"component_{article.id}"))
+        choice = form.get(f"component_{article.id}")
+        pack = _pack(form.get(f"pack_{article.id}"))
+        if choice == "new":
+            name = str(form.get(f"newname_{article.id}") or "").strip()[:_MAX_NAME]
+            group_id = _id(form.get(f"newgroup_{article.id}"))
+            unit = str(form.get(f"newunit_{article.id}") or "")
+            if group_id is None or group_id not in groups or not name:
+                skipped += 1  # reported: the chef asked for it, so silence would lie
+                continue
+            if unit not in svc.UNITS or pack is None:
+                skipped += 1
+                continue
+            svc.create_component(
+                session, article, name=name, group_id=group_id, unit=unit, pack=pack
+            )
+            created += 1
+            continue
+        component_id = _id(choice)
         component = eligible.get(component_id) if component_id else None
         if component is None:
             continue  # "nem rendelem össze": left for later
-        pack = _pack(form.get(f"pack_{article.id}"))
         if pack is None:
             skipped += 1  # a component without a usable pack size: reported, not guessed
             continue
@@ -171,7 +228,10 @@ async def save_links(request: Request, session: Session = Depends(get_session)):
         guessed = form.get(f"guess_{article.id}") == "1"
         svc.link(session, article, component, pack, guessed=guessed)
         linked += 1
-    return see_other(session, f"/purchases?linked={linked}&skipped={skipped}#suggestions")
+    query = urllib.parse.urlencode(
+        {"linked": linked, "created": created, "skipped": skipped, "hidden": hidden}
+    )
+    return see_other(session, f"/purchases?{query}#suggestions")
 
 
 @router.post("/purchases/apply")
@@ -182,6 +242,14 @@ def apply_proposals(
 ):
     changed, ids = svc.apply(session, set(price), set(setid))
     return see_other(session, f"/purchases?applied={changed}&ids={ids}")
+
+
+@router.post("/purchases/articles/{article_id:int}/unhide")
+def unhide_article(article_id: int, session: Session = Depends(get_session)):
+    """Undo "elrejtés (nem alapanyag)": the article is offered for linking again
+    (in the suggestions if it resembles a component, and always via search)."""
+    get_or_404(session, PurchaseArticle, article_id).ignored = False
+    return see_other(session, f"/purchases?unhidden={article_id}#hidden")
 
 
 @router.post("/purchases/links/{link_id:int}/delete")

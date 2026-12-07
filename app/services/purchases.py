@@ -100,12 +100,14 @@ def import_receipts(
     source: str,
     receipts: Iterable[Receipt],
     feed: dict[str, FeedPack] | None,
+    feed_prices: dict[str, Decimal] | None = None,
 ) -> ImportResult:
     """Upsert one purchase_articles row per article seen. Does NOT commit.
 
     Idempotent: an article's price and date move only to a NEWER purchase, so an
     overlapping or repeated export changes nothing. `feed` (árfigyelő id → pack)
     None = the árfigyelő could not be read; the stored árfigyelő data is kept.
+    `feed_prices` (árfigyelő id → trusted price) is today's price of each id.
     """
     result = ImportResult(arfigyelo_checked=feed is not None)
     latest: dict[str, tuple[dt.datetime, str, Decimal, bool]] = {}
@@ -155,6 +157,7 @@ def import_receipts(
             article.arfigyelo_id = candidate if published else None
             article.arfigyelo_pack = pack[0] if pack else None
             article.arfigyelo_unit = pack[1] if pack else None
+            article.arfigyelo_price = (feed_prices or {}).get(candidate) if published else None
     session.flush()
     return result
 
@@ -307,6 +310,11 @@ def base_amounts(session: Session, component_ids: list[int]) -> dict[int, Decima
     return {cid: row.base_amount for cid, row in _open_prices(session, component_ids).items()}
 
 
+def current_prices(session: Session, component_ids: list[int]) -> dict[int, ComponentPrice]:
+    """Each component's current (open) price row: its alap mennyiség + alap ár."""
+    return _open_prices(session, component_ids)
+
+
 def eligible_components(session: Session) -> list[Component]:
     """Components receipts may price: active ingredients the árfigyelő does not own."""
     return list(
@@ -343,6 +351,26 @@ def _candidate_index(components: list[Component]) -> dict[str, set[int]]:
     return index
 
 
+def _hits(
+    article: PurchaseArticle, components: list[Component], index: dict[str, set[int]]
+) -> list[Suggestion]:
+    words = _words(article.name)
+    joined = [a + b for a, b in zip(words, words[1:], strict=False)]
+    positions: set[int] = set()
+    for word in (*words, *joined):
+        for gram in _grams(word):
+            positions |= index.get(gram, set())
+    return suggest(article.name, [components[i] for i in sorted(positions)]) if positions else []
+
+
+def _unlinked_articles(session: Session):
+    return session.scalars(
+        select(PurchaseArticle)
+        .where(PurchaseArticle.ignored.is_(False), ~PurchaseArticle.links.any())
+        .order_by(PurchaseArticle.last_purchase_at.desc(), PurchaseArticle.id)
+    )
+
+
 def link_suggestions(session: Session, min_score: float = STRONG_MATCH) -> list[LinkSuggestion]:
     """Unlinked, not-ignored articles whose best match clears `min_score`,
     most recently bought first.
@@ -355,25 +383,95 @@ def link_suggestions(session: Session, min_score: float = STRONG_MATCH) -> list[
     """
     components = eligible_components(session)
     index = _candidate_index(components)
-    articles = session.scalars(
-        select(PurchaseArticle)
-        .where(PurchaseArticle.ignored.is_(False), ~PurchaseArticle.links.any())
-        .order_by(PurchaseArticle.last_purchase_at.desc(), PurchaseArticle.id)
-    )
     out = []
-    for article in articles:
-        words = _words(article.name)
-        joined = [a + b for a, b in zip(words, words[1:], strict=False)]
-        positions: set[int] = set()
-        for word in (*words, *joined):
-            for gram in _grams(word):
-                positions |= index.get(gram, set())
-        if not positions:
-            continue
-        hits = suggest(article.name, [components[i] for i in sorted(positions)])
+    for article in _unlinked_articles(session):
+        hits = _hits(article, components, index)
         if hits and hits[0].score >= min_score:
             out.append(LinkSuggestion(article, hits))
     return out
+
+
+def _plain(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(ch for ch in text if not unicodedata.combining(ch))
+
+
+def search_articles(session: Session, query: str, limit: int = 50) -> list[LinkSuggestion]:
+    """Unlinked, not-ignored articles whose name contains `query` (case and
+    accents ignored), with or WITHOUT a matching component — the way to reach a
+    product no component resembles yet, e.g. to add it as a new one."""
+    needle = _plain(query.strip())
+    if not needle:
+        return []
+    components = eligible_components(session)
+    index = _candidate_index(components)
+    out = []
+    for article in _unlinked_articles(session):
+        if needle in _plain(article.name):
+            out.append(LinkSuggestion(article, _hits(article, components, index)))
+            if len(out) >= limit:
+                break
+    return out
+
+
+def new_component_defaults(article: PurchaseArticle) -> tuple[str, str, Decimal | None]:
+    """(name, unit, pack) to prefill "Új alapanyag hozzáadása" with: the receipt's
+    name in sentence case, and the unit/pack the receipt tells us, if any."""
+    name = article.name.strip().capitalize()
+    if article.weighed:
+        return name, "g", Decimal(1000)  # the shelf price is per kg
+    parsed = pack_from_name(article.name)
+    if parsed:
+        return name, parsed[1], parsed[0]
+    return name, "g", None
+
+
+UNITS = ("g", "ml", "db")
+
+
+def create_component(
+    session: Session,
+    article: PurchaseArticle,
+    *,
+    name: str,
+    group_id: int,
+    unit: str,
+    pack: Decimal,
+) -> Component:
+    """A new ingredient made from a receipt article, already linked to it.
+
+    If the árfigyelő publishes the article in this unit, the component is born
+    with its Termék azonosító and the árfigyelő's price for the feed's pack — the
+    same one-price-source rule as a handover. Otherwise it is priced from the
+    receipt: base amount = the pack, base price = the shelf price for it. Does
+    NOT commit.
+    """
+    component = Component(name=name, group_id=group_id, unit=unit, type="ingredient")
+    session.add(component)
+    session.flush()
+    feed_pack = article.arfigyelo_pack
+    if (
+        article.arfigyelo_id
+        and feed_pack
+        and article.arfigyelo_unit == unit
+        and article.arfigyelo_price is not None
+        and article.arfigyelo_price > 0
+    ):
+        component.product_id = article.arfigyelo_id
+        base_amount, base_price = feed_pack, article.arfigyelo_price
+    else:
+        base_amount = pack
+        per_pack = (
+            article.last_unit_price * pack / 1000
+            if article.weighed and unit == "g"
+            else article.last_unit_price
+        )
+        base_price = per_pack.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    session.add(
+        ComponentPrice(component_id=component.id, base_amount=base_amount, base_price=base_price)
+    )
+    link(session, article, component, pack)
+    return component
 
 
 @dataclass(frozen=True)
@@ -399,19 +497,20 @@ class IdProposal:
 
     The sync writes the feed's PACK price against the component's base amount, so
     the component is rebased to the feed's pack in the same step (e.g. Tojás
-    priced per 1 egg, Lidl's row is a 30-egg pack: base 30 db). The rebase keeps
-    the component's CURRENT price per unit — the receipt may be years old, and an
-    offer saved before the next sync is priced for good with whatever is current.
-    The sync then brings in the feed's real price. Without a usable pack in the
-    component's own unit the handover is shown but not offered, and the
-    component stays with receipt pricing.
+    priced per 1 egg, Lidl's row is a 30-egg pack: base 30 db). The price is the
+    árfigyelő's own (stored at import) — never the receipt, which may be years
+    old. Only when the feed's price was not trustworthy does the rebase keep the
+    component's current price per unit until the next sync. Without a usable
+    pack in the component's own unit the handover is shown but not offered, and
+    the component stays with receipt pricing.
     """
 
     component: Component
     article: PurchaseArticle
     arfigyelo_id: str
     base_amount: Decimal | None  # the feed's pack, in the component's unit
-    base_price: Decimal | None  # the current unit price × that pack
+    base_price: Decimal | None  # the feed's price for it (or the current unit price × it)
+    from_feed: bool = False  # base_price is the árfigyelő's own price
 
     @property
     def usable(self) -> bool:
@@ -423,9 +522,14 @@ def _id_proposal(
 ) -> IdProposal:
     pack, unit = article.arfigyelo_pack, article.arfigyelo_unit
     base_amount = base_price = None
+    from_feed = False
     if pack and unit == component.unit.lower():
         base_amount = pack
-        if open_row is not None and open_row.base_amount > 0:
+        price: Decimal | None
+        if article.arfigyelo_price is not None and article.arfigyelo_price > 0:
+            # The árfigyelő's own price for its pack: exactly what the sync writes.
+            price, from_feed = article.arfigyelo_price, True
+        elif open_row is not None and open_row.base_amount > 0:
             price = open_row.base_price * pack / open_row.base_amount  # same unit price
         elif article.last_unit_price > 0:
             # No price yet: the receipt is all there is (per piece = the pack, or per kg).
@@ -434,7 +538,9 @@ def _id_proposal(
             price = None
         if price is not None:
             base_price = price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    return IdProposal(component, article, article.arfigyelo_id or "", base_amount, base_price)
+    return IdProposal(
+        component, article, article.arfigyelo_id or "", base_amount, base_price, from_feed
+    )
 
 
 def _open_prices(session: Session, component_ids: list[int]) -> dict[int, ComponentPrice]:
