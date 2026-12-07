@@ -31,6 +31,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from difflib import SequenceMatcher
+from functools import lru_cache
 from io import BytesIO
 
 import openpyxl
@@ -114,6 +115,8 @@ def import_receipts(
             result.unreconciled += 1
         for line in receipt.lines:
             result.lines += 1
+            if line.unit_price <= 0:
+                continue  # no readable shelf price: never let it become the "latest"
             seen = latest.get(line.article_id)
             if seen is None or receipt.date >= seen[0]:
                 latest[line.article_id] = (receipt.date, line.name, line.unit_price, line.weighed)
@@ -171,19 +174,24 @@ _SIZE = re.compile(r"\d+(?:[.,]\d+)?\s*(?:x\s*\d+\s*)?(?:kg|dkg|g|ml|cl|dl|l|db|
 _SYNONYMS = {"csokolade": "csoki"}
 
 
-def _words(text: str) -> list[str]:
+# The review page scores every unlinked article against every component (2 500
+# x 100 on a full history): each word and word pair recurs thousands of times,
+# so the pure helpers below are memoised. Uncached, one page load took 10 s.
+@lru_cache(maxsize=16384)
+def _words(text: str) -> tuple[str, ...]:
     """Lower-case, accent-free content words (sizes, brands and noise dropped)."""
     text = unicodedata.normalize("NFKD", text.lower())
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     text = _SIZE.sub(" ", text)
     words = re.findall(r"[a-z]+", text)
-    return [_SYNONYMS.get(w, w) for w in words if w not in _NOISE and len(w) > 1]
+    return tuple(_SYNONYMS.get(w, w) for w in words if w not in _NOISE and len(w) > 1)
 
 
 _NAME_LIMIT = 18  # Lidl prints at most this many characters of a name
 
 
-def _abbreviated(receipt_name: str) -> set[str]:
+@lru_cache(maxsize=16384)
+def _abbreviated(receipt_name: str) -> frozenset[str]:
     """Words the receipt visibly shortened: followed by a dot ('LAKT.MENT.'), or
     the last word of a name cut at the print limit ('MASCARPONE LAKTÓZM')."""
     text = unicodedata.normalize("NFKD", receipt_name.lower())
@@ -192,9 +200,10 @@ def _abbreviated(receipt_name: str) -> set[str]:
     out = {word for word, dot in tokens if dot}
     if tokens and len(receipt_name.strip()) >= _NAME_LIMIT:
         out.add(tokens[-1][0])
-    return out
+    return frozenset(out)
 
 
+@lru_cache(maxsize=262144)
 def _word_score(comp: str, rec: str, abbreviated: bool = False) -> float:
     """Score one component word against one receipt word.
 
@@ -228,7 +237,7 @@ def similarity(receipt_name: str, component_name: str) -> float:
         return 0.0
     short = _abbreviated(receipt_name)
     # "FEHÉR CSOKOLÁDÉ" on the receipt is the component "Fehércsoki".
-    candidates = rw + [a + b for a, b in zip(rw, rw[1:], strict=False)]
+    candidates = rw + tuple(a + b for a, b in zip(rw, rw[1:], strict=False))
     component_cover = sum(max(_word_score(c, r, r in short) for r in candidates) for c in cw) / len(
         cw
     )
@@ -319,10 +328,33 @@ class LinkSuggestion:
     suggestions: list[Suggestion]
 
 
+def _grams(word: str) -> set[str]:
+    """3-letter fragments of a word (the word itself when shorter)."""
+    return {word[i : i + 3] for i in range(len(word) - 2)} or {word}
+
+
+def _candidate_index(components: list[Component]) -> dict[str, set[int]]:
+    """Fragment → positions of the components whose name contains it."""
+    index: dict[str, set[int]] = {}
+    for pos, comp in enumerate(components):
+        for word in _words(comp.name):
+            for gram in _grams(word):
+                index.setdefault(gram, set()).add(pos)
+    return index
+
+
 def link_suggestions(session: Session, min_score: float = STRONG_MATCH) -> list[LinkSuggestion]:
     """Unlinked, not-ignored articles whose best match clears `min_score`,
-    most recently bought first."""
+    most recently bought first.
+
+    Each article is scored only against components sharing a 3-letter fragment
+    with it: ~250 000 pairs per page view become a few thousand (10 s → <1 s on a
+    full history). Equality, prefix, suffix and substring matches all share a
+    fragment, so only purely "fuzzy" look-alikes are skipped — and on the real
+    history every one of those was wrong (TOAST → Tojás, KONYHAI → Korona).
+    """
     components = eligible_components(session)
+    index = _candidate_index(components)
     articles = session.scalars(
         select(PurchaseArticle)
         .where(PurchaseArticle.ignored.is_(False), ~PurchaseArticle.links.any())
@@ -330,7 +362,15 @@ def link_suggestions(session: Session, min_score: float = STRONG_MATCH) -> list[
     )
     out = []
     for article in articles:
-        hits = suggest(article.name, components)
+        words = _words(article.name)
+        joined = [a + b for a, b in zip(words, words[1:], strict=False)]
+        positions: set[int] = set()
+        for word in (*words, *joined):
+            for gram in _grams(word):
+                positions |= index.get(gram, set())
+        if not positions:
+            continue
+        hits = suggest(article.name, [components[i] for i in sorted(positions)])
         if hits and hits[0].score >= min_score:
             out.append(LinkSuggestion(article, hits))
     return out
@@ -359,31 +399,41 @@ class IdProposal:
 
     The sync writes the feed's PACK price against the component's base amount, so
     the component is rebased to the feed's pack in the same step (e.g. Tojás
-    priced per 1 egg, Lidl's row is a 30-egg pack: base 30 db). Without a usable
-    pack in the component's own unit the handover is shown but not offered.
+    priced per 1 egg, Lidl's row is a 30-egg pack: base 30 db). The rebase keeps
+    the component's CURRENT price per unit — the receipt may be years old, and an
+    offer saved before the next sync is priced for good with whatever is current.
+    The sync then brings in the feed's real price. Without a usable pack in the
+    component's own unit the handover is shown but not offered, and the
+    component stays with receipt pricing.
     """
 
     component: Component
     article: PurchaseArticle
     arfigyelo_id: str
     base_amount: Decimal | None  # the feed's pack, in the component's unit
-    base_price: Decimal | None  # the receipt's shelf price for that pack
+    base_price: Decimal | None  # the current unit price × that pack
 
     @property
     def usable(self) -> bool:
         return self.base_amount is not None and self.base_price is not None
 
 
-def _id_proposal(component: Component, article: PurchaseArticle) -> IdProposal:
+def _id_proposal(
+    component: Component, article: PurchaseArticle, open_row: ComponentPrice | None
+) -> IdProposal:
     pack, unit = article.arfigyelo_pack, article.arfigyelo_unit
     base_amount = base_price = None
     if pack and unit == component.unit.lower():
         base_amount = pack
-        # Shelf price is per piece (= the feed's pack, same article) or per kg.
-        price = (
-            article.last_unit_price * pack / 1000 if article.weighed else article.last_unit_price
-        )
-        base_price = price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        if open_row is not None and open_row.base_amount > 0:
+            price = open_row.base_price * pack / open_row.base_amount  # same unit price
+        elif article.last_unit_price > 0:
+            # No price yet: the receipt is all there is (per piece = the pack, or per kg).
+            price = article.last_unit_price * (pack / 1000 if article.weighed else 1)
+        else:
+            price = None
+        if price is not None:
+            base_price = price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return IdProposal(component, article, article.arfigyelo_id or "", base_amount, base_price)
 
 
@@ -417,11 +467,15 @@ def proposals(session: Session) -> tuple[list[PriceProposal], list[IdProposal]]:
         if not component.active or component.product_id:
             continue  # inactive, or owned by the árfigyelő sync
         newest = max(component_links, key=lambda ln: ln.article.last_purchase_at)
-        published = next((ln for ln in component_links if ln.article.arfigyelo_id), None)
-        if published is not None and published.article.arfigyelo_id:
-            ids.append(_id_proposal(component, published.article))
-            continue  # the sync will price it; a receipt price would be overwritten
         open_row = open_rows.get(component.id)
+        published = next((ln for ln in component_links if ln.article.arfigyelo_id), None)
+        if published is not None:
+            handover = _id_proposal(component, published.article, open_row)
+            ids.append(handover)
+            if handover.usable:
+                continue  # the sync will price it; a receipt price would be overwritten
+            # Refused (no pack in the component's unit): keep pricing from receipts,
+            # or the component would get neither source.
         if open_row is not None and newest.article.last_purchase_at <= open_row.effective_date:
             continue  # the current price is newer than the purchase
         base_amount = open_row.base_amount if open_row else newest.pack_amount
@@ -431,8 +485,8 @@ def proposals(session: Session) -> tuple[list[PriceProposal], list[IdProposal]]:
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
         old_price = open_row.base_price if open_row else None
-        if old_price is not None and old_price == new_price:
-            continue
+        if new_price <= 0 or (old_price is not None and old_price == new_price):
+            continue  # never propose a free ingredient (a receipt line without a price)
         suspicious = bool(
             old_price
             and new_price

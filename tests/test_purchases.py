@@ -219,19 +219,35 @@ def test_handover_rebases_the_component_to_the_feeds_pack(clean_db, session):
     _import(session, _receipt(SOON, ("0003031", "FRISS TOJÁS 30DB", "1759", False)), feed=feed)
     _link(session, "0003031", eggs, "1", guessed=True)
     _, (idp,) = purchases.proposals(session)
-    assert (idp.base_amount, idp.base_price) == (Decimal(30), Decimal(1759))
+    assert (idp.base_amount, idp.base_price) == (Decimal(30), Decimal(2550))  # 30 × 85
     assert purchases.apply(session, set(), {eggs.id}) == (0, 1)
     session.commit()
     row = _open_price(session, eggs)
-    assert (row.base_amount, row.base_price) == (Decimal(30), Decimal(1759))  # 58,63 Ft / egg
+    assert (row.base_amount, row.base_price) == (Decimal(30), Decimal(2550))
     session.refresh(eggs)
     assert eggs.product_id == "lidl-0003031"
 
 
-def test_weighed_handover_prices_the_feeds_pack_from_the_kilo_price(clean_db, session):
+def test_handover_keeps_the_current_unit_price_not_an_old_receipt(clean_db, session):
+    """The receipt may be years old; an offer saved before the next sync would be
+    priced with it for good. The rebase changes the base, never the unit price."""
     from app.services import purchases
 
-    banana = _component(session, "Banán", "1", "100")  # priced per 1 g in the real data
+    pears = _component(session, "Körte", "500", "550")  # 1,10 Ft / g today
+    feed = {"lidl-0080298": (Decimal(1000), "g")}
+    old_receipt = _receipt(SOON - 900 * DAY, ("0080298", "KÖRTE KG PIROS", "499", True))
+    _import(session, old_receipt, feed=feed)
+    _link(session, "0080298", pears, "1000")
+    purchases.apply(session, set(), {pears.id})
+    session.commit()
+    row = _open_price(session, pears)
+    assert (row.base_amount, row.base_price) == (Decimal(1000), Decimal(1100))  # not 499
+
+
+def test_handover_of_an_unpriced_component_uses_the_receipt(clean_db, session):
+    from app.services import purchases
+
+    banana = _component(session, "Banán", None, None)  # never priced
     feed = {"lidl-0080000": (Decimal(1000), "g")}
     _import(session, _receipt(SOON, ("0080000", "BANÁN KG", "699", True)), feed=feed)
     _link(session, "0080000", banana, "1000")
@@ -241,19 +257,65 @@ def test_weighed_handover_prices_the_feeds_pack_from_the_kilo_price(clean_db, se
     assert (row.base_amount, row.base_price) == (Decimal(1000), Decimal(699))
 
 
-def test_handover_in_a_different_unit_is_shown_but_refused(clean_db, session):
+def test_handover_in_a_different_unit_is_refused_and_receipts_keep_pricing(clean_db, session):
+    """The real case: 'Tej' is kept in g, the árfigyelő lists Lidl's milk in ml.
+    The handover is refused — and the component must not lose receipt pricing
+    too, or it would have no price source at all."""
     from app.services import purchases
 
-    cream = _component(session, "Habtejszín", "200", "359", unit="ml")
-    feed = {"lidl-0026724": (Decimal(200), "g")}  # the árfigyelő lists it in kg
-    _import(session, _receipt(SOON, ("0026724", "PILOS HABTEJSZÍN", "359", False)), feed=feed)
-    _link(session, "0026724", cream, "200")
-    _, (idp,) = purchases.proposals(session)
+    milk = _component(session, "Tej", "1000", "250")
+    feed = {"lidl-0002501": (Decimal(1000), "ml")}
+    _import(session, _receipt(SOON, ("0002501", "UHT TEJ 2,8%", "315", False)), feed=feed)
+    _link(session, "0002501", milk, "1000")
+    (prop,), (idp,) = purchases.proposals(session)
     assert idp.usable is False
-    assert purchases.apply(session, set(), {cream.id}) == (0, 0)
+    assert (prop.component.id, prop.new_price) == (milk.id, Decimal(315))
+    assert purchases.apply(session, {milk.id}, {milk.id}) == (1, 0)
     session.commit()
-    session.refresh(cream)
-    assert cream.product_id is None
+    session.refresh(milk)
+    assert milk.product_id is None
+    assert _open_price(session, milk).base_price == Decimal(315)
+
+
+def test_a_line_without_a_shelf_price_is_never_imported_or_proposed(clean_db, session):
+    from app.services import purchases
+
+    masc = _component(session, "Mascarpone", "250", "700")
+    _import(session, _receipt(SOON - DAY, ("6009177", "MASCARPONE", "699", False)))
+    _import(session, _receipt(SOON, ("6009177", "MASCARPONE", "0", False)))  # broken line
+    assert _article(session, "6009177").last_unit_price == Decimal(699)
+    _link(session, "6009177", masc, "250")
+    (prop,), _ = purchases.proposals(session)
+    assert prop.new_price == Decimal(699)
+
+
+def test_suggestions_skip_fuzzy_look_alikes(clean_db, session):
+    """The 3-letter-fragment index (10 s → <1 s per page view) skips pairs that
+    share no word part; on the real history every such match was wrong."""
+    from app.services import purchases
+
+    _component(session, "Tojás", "10", "899", unit="db")
+    _component(session, "Korona", "1", "955", unit="db")
+    _import(
+        session,
+        _receipt(
+            SOON,
+            ("0001", "TOAST KENYÉR", "549", False),
+            ("0002", "KONYHAI TÖRLŐKENDŐ", "899", False),
+            ("0003", "FRISS TOJÁS 30DB", "1759", False),
+        ),
+    )
+    found = {s.article.name for s in purchases.link_suggestions(session, purchases.WEAK_MATCH)}
+    assert found == {"FRISS TOJÁS 30DB"}
+
+
+def test_import_runs_off_the_event_loop():
+    """It downloads + parses the árfigyelő XLSX: as `async def` it froze the app."""
+    import inspect
+
+    from app.routers import purchases as router
+
+    assert not inspect.iscoroutinefunction(router.import_file)
 
 
 def test_a_purchase_older_than_the_current_price_proposes_nothing(clean_db, session):
@@ -367,8 +429,8 @@ def test_apply_writes_only_the_ticked_changes_as_temporal_rows(clean_db, session
     assert len(rows) == 2 and sum(r.expiration_date is None for r in rows) == 1  # append-only
     session.refresh(vaj)
     assert vaj.product_id == "lidl-0059587"  # handed over to the daily sync
-    row = _open_price(session, vaj)  # rebased to the feed's pack, at the receipt price
-    assert (row.base_amount, row.base_price) == (Decimal(250), Decimal(499))
+    row = _open_price(session, vaj)  # rebased to the feed's pack at the CURRENT unit price
+    assert (row.base_amount, row.base_price) == (Decimal(250), Decimal(449))
 
 
 def test_apply_recomputes_and_ignores_ids_that_are_not_proposals(clean_db, session):

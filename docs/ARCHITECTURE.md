@@ -376,7 +376,8 @@ as further `source`s.
    reCAPTCHA-guarded login, rotating refresh tokens, repeated breakage.
 2. **Upload** (`POST /purchases/import`, ≤ 50 MB). Each receipt is parsed; the
    article lines must add up to the printed RÉSZÖSSZEG (FIZETENDŐ on 2021
-   receipts) — a mismatch count is shown as a parser-drift alarm. Validated on 380
+   receipts) — a mismatch count is shown as a parser-drift alarm. The endpoint
+   is a plain `def` (threadpool): it downloads the árfigyelő XLSX. Validated on 380
    real receipts (2021-06 → 2026-12), all of which reconcile. One
    `purchase_articles` row per article keeps the latest **shelf** price; the
    árfigyelő XLSX is fetched to flag articles it publishes (unreachable = not fatal).
@@ -393,8 +394,16 @@ as further `source`s.
    * an article the árfigyelő publishes proposes setting `product_id` instead —
      and **rebases** the component to the feed's pack in the same temporal change,
      because the sync writes the feed's pack price against the base amount (Tojás
-     per 1 egg + a 30-egg feed row = 1 759 Ft per egg otherwise). A unit mismatch
-     (component g, feed ml) is shown but not offered.
+     per 1 egg + a 30-egg feed row = 1 759 Ft per egg otherwise). The rebase keeps
+     the current unit price; the next sync brings the feed's. A unit mismatch
+     (component g, feed ml) is shown but not offered, and the component keeps
+     receipt pricing;
+   * a receipt line without a shelf price is never imported, and 0 Ft is never
+     proposed.
+
+Suggestions score each unlinked article only against components sharing a
+3-letter word fragment with it (`link_suggestions`): all-pairs scoring took 10 s
+per page view on a full history, and the pairs it skips were all false matches.
 
 ## 11. Deployment topology
 

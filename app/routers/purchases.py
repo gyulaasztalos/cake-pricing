@@ -95,10 +95,13 @@ def purchases_page(request: Request, weak: bool = False, session: Session = Depe
 
 
 @router.post("/purchases/import", response_class=HTMLResponse)
-async def import_file(
+def import_file(
     request: Request, file: UploadFile = File(...), session: Session = Depends(get_session)
 ):
-    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    """A plain `def` on purpose: FastAPI runs it in the threadpool. It downloads
+    and parses the árfigyelő XLSX (seconds) — on the event loop that would freeze
+    every other request meanwhile."""
+    raw = file.file.read(MAX_UPLOAD_BYTES + 1)
     try:
         if len(raw) > MAX_UPLOAD_BYTES:
             raise receipts_lidl.ReceiptFormatError("file too large")

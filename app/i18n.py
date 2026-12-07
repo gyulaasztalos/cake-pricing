@@ -76,7 +76,9 @@ HU: dict[str, str] = {
         "A kiszerelés az összetevő alap mennyisége volt, nem a valódi kiszerelés. "
         "Javítsd az Összerendeléseknél (Mentés), és utána bejelölhető."
     ),
-    "purchases.rebase": "az alap %s lesz, ára %s (a nyugta szerint), utána az árfigyelő frissíti",
+    "purchases.rebase": (
+        "az alap %s lesz, %s áron (a mostani egységárral); onnantól az árfigyelő frissíti"
+    ),
     "purchases.rebase_unusable": (
         "Nem adható át: az árfigyelő kiszerelése (%s) nem az összetevő egységében (%s) "
         "van, így az árfigyelő ára rossz mennyiségre vonatkozna."
