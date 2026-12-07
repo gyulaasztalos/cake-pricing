@@ -37,7 +37,7 @@ app/
                      /metrics, router includes, / → /offers redirect.
   config.py          Settings from env (locale, anonymize window, intake token…).
   db.py              Engine + SessionLocal + get_session() dependency.
-  models.py          ORM mirror of schema.sql (8 tables).
+  models.py          ORM mirror of schema.sql.
   i18n.py            Hungarian catalog + t(key) (i18n-ready for more locales).
   templating.py      Jinja env + filters (huf, amount, date, datetime).
   routers/
@@ -53,6 +53,7 @@ app/
                      Címke/Gyártmánylap templates + sticker size.
     documents.py     POST /offers/label.pdf + /offers/production-sheet.pdf.
     intake.py        POST /api/intake/offers — the one external write path.
+    purchases.py     Vásárlások: receipt-export upload, links, price review (§10a).
     _helpers.py      see_other() (commit-before-redirect), get_or_404().
     calendar.py      /schedule month view + the tokenized .ics feed.
   services/
@@ -62,6 +63,8 @@ app/
     stats.py         Aggregate read-model + server-rendered SVG bar charts.
     calendar.py      .ics generation + month bucketing (Europe/Budapest).
     price_sync.py    XLSX download/parse + temporal price reconciliation.
+    purchases.py     Receipt import, name matching, price proposals (§10a).
+    receipts_lidl.py The lidl.hu receipt-export parser (first purchase source).
     mailer.py        SMTP send of the price-change report e-mail.
     portability.py   Export/import serialization.
     documents.py     Címke/Gyártmánylap: ingredient ordering, sandboxed Jinja,
@@ -76,7 +79,7 @@ tests/               pytest; DB + Playwright browser tests (skip without deps).
 
 ## 3. Data model
 
-Nine tables (see [`app/models.py`](../app/models.py) / [`schema.sql`](../schema.sql)).
+Eleven tables (see [`app/models.py`](../app/models.py) / [`schema.sql`](../schema.sql)).
 Conventions: mutable tables carry `entry_date` + auto-updated `update_date`;
 append-only tables carry `entry_date` only. Money is `Numeric(12,2)` HUF;
 quantities/multipliers `Numeric(12,3)`.
@@ -92,6 +95,8 @@ quantities/multipliers `Numeric(12,3)`.
 | `recipes` / `recipe_items` | Recipes | reusable line sets to seed offers |
 | `stock_movements` | **Append-only** inventory ledger | `reason ∈ {delivery, order, correction}`; `order` movements carry `offer_id` |
 | `price_sync_state` | Singleton (id=1) | `last_success_at` of the daily price-sync job (read by `/metrics`) |
+| `purchase_articles` | Shop articles seen on uploaded receipts | latest shelf price + date only; **no receipt is stored**; `arfigyelo_id/_pack/_unit` when the árfigyelő publishes it (§10a) |
+| `purchase_links` | Article ↔ component, with the pack size | in the component's own unit; `pack_guessed` keeps its prices unticked until confirmed |
 
 ### Offers: lifecycle & the two provenances
 - **Status**: `draft → sent → accepted → deposit → rejected → done`, plus
@@ -352,6 +357,53 @@ Any failure raises → the Job fails → **AlertManager** (`price-sync-failed` o
 fires when it's > 25h old. The migration seeds `last_success_at = now()` so the
 staleness clock starts at deploy (no false alarm, but a never-running job still
 alerts).
+
+## 10a. Vásárlások — prices from the chef's own receipts
+
+The árfigyelő covers a fixed basket of basic products, so most ingredients
+(mascarpone, chocolate, fondant…) have no `product_id` and their prices drift.
+[`routers/purchases.py`](../app/routers/purchases.py) +
+[`services/purchases.py`](../app/services/purchases.py) fill that gap from
+receipt exports the chef uploads. Pilot source: **lidl.hu** ("Nyugtáim"), parsed by
+[`services/receipts_lidl.py`](../app/services/receipts_lidl.py); other shops plug in
+as further `source`s.
+
+1. **Export.** A bookmarklet (source: `static/js/lidl-export.js`, rendered as a
+   `javascript:` URL) runs on lidl.hu with the chef's own login, reads lidl.hu's
+   own receipt API (`/mre/api/v1/tickets`) and **downloads** a JSON file. The app
+   never holds a Lidl password or token, and lidl.hu's CSP would block posting the
+   data anywhere anyway. The reverse-engineered Lidl Plus *app* API was rejected:
+   reCAPTCHA-guarded login, rotating refresh tokens, repeated breakage.
+2. **Upload** (`POST /purchases/import`, ≤ 50 MB). Each receipt is parsed; the
+   article lines must add up to the printed RÉSZÖSSZEG (FIZETENDŐ on 2021
+   receipts) — a mismatch count is shown as a parser-drift alarm. The endpoint
+   is a plain `def` (threadpool): it downloads the árfigyelő XLSX. Validated on 380
+   real receipts (2021-06 → 2026-12), all of which reconcile. One
+   `purchase_articles` row per article keeps the latest **shelf** price; the
+   árfigyelő XLSX is fetched to flag articles it publishes (unreachable = not fatal).
+3. **Link once.** Unlinked articles are matched to components the receipts may
+   price (active ingredients **without** `product_id`) by an accent/brand-blind
+   matcher that knows Hungarian compounds put the head noun last and that Lidl cuts
+   names at 18 characters. The chef confirms the component and the **pack size in
+   the component's unit**; a kept prefill (the base amount) is stored as
+   `pack_guessed`.
+4. **Review, then one Save** (`POST /purchases/apply`, recomputed server-side):
+   * price = latest purchase among the component's articles, scaled
+     `shelf × base_amount / pack`, to the fillér, **only if newer** than the
+     current price; ±50% jumps and guessed packs are **unticked**;
+   * an article the árfigyelő publishes proposes setting `product_id` instead —
+     and **rebases** the component to the feed's pack in the same temporal change,
+     because the sync writes the feed's pack price against the base amount (Tojás
+     per 1 egg + a 30-egg feed row = 1 759 Ft per egg otherwise). The rebase keeps
+     the current unit price; the next sync brings the feed's. A unit mismatch
+     (component g, feed ml) is shown but not offered, and the component keeps
+     receipt pricing;
+   * a receipt line without a shelf price is never imported, and 0 Ft is never
+     proposed.
+
+Suggestions score each unlinked article only against components sharing a
+3-letter word fragment with it (`link_suggestions`): all-pairs scoring took 10 s
+per page view on a full history, and the pairs it skips were all false matches.
 
 ## 11. Deployment topology
 

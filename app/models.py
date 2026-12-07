@@ -370,6 +370,86 @@ class StockMovement(Base):
     offer: Mapped[Offer | None] = relationship()
 
 
+# --- PURCHASE IMPORT (0012): articles seen on shop receipts + their links -----
+
+
+class PurchaseArticle(Base):
+    """One product as a shop identifies it (Lidl: the 7-digit article number).
+
+    Built from uploaded receipt exports, but NO receipt is stored: only what the
+    chef needs to link the article to a component and to price it — its name, the
+    latest shelf price and when it was paid. Re-importing an overlapping export is
+    therefore idempotent (an older purchase never overwrites a newer price).
+    """
+
+    __tablename__ = "purchase_articles"
+    __table_args__ = (
+        Index("uq_purchase_articles_source_ext", "source", "external_id", unique=True),
+    )
+
+    id: Mapped[int] = _pk()
+    source: Mapped[str] = mapped_column(Text, nullable=False)  # 'lidl'
+    external_id: Mapped[str] = mapped_column(Text, nullable=False)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    # Sold by weight: last_unit_price is per kg.
+    weighed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    # Shelf price (before coupons) per piece / per kg on the latest purchase.
+    last_unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    last_purchase_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # The árfigyelő publishes this article (Lidl: 'lidl-<article no>'), as seen at
+    # the latest import. NULL = not in the feed, so only receipts can price it.
+    arfigyelo_id: Mapped[str | None] = mapped_column(Text)
+    # Its pack per the árfigyelő (Kiszerelés × Egység), in g / ml / db. Handing a
+    # component over to the sync rebases it to THIS pack: the sync writes the
+    # feed's pack price against the component's base amount.
+    arfigyelo_pack: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    arfigyelo_unit: Mapped[str | None] = mapped_column(Text)
+    # Chef said "not an ingredient": never suggested again.
+    ignored: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    entry_date: Mapped[dt.datetime] = _entry_date()
+    update_date: Mapped[dt.datetime] = _update_date()
+
+    links: Mapped[list[PurchaseLink]] = relationship(back_populates="article")
+
+
+class PurchaseLink(Base):
+    """The chef's confirmation: this article IS this component, sold in this pack.
+
+    The pack is in the component's own unit (g / ml / db), so a receipt's shelf
+    price converts to the component's price as  price × base_amount / pack_amount.
+    One article may feed several components (Vaj in three groups) and one
+    component may be bought as several articles (eggs of different brands): the
+    most recent purchase among its articles wins.
+    """
+
+    __tablename__ = "purchase_links"
+    __table_args__ = (
+        CheckConstraint("pack_amount > 0", name="purchase_links_pack_positive"),
+        Index("uq_purchase_links_article_component", "article_id", "component_id", unique=True),
+        Index("idx_purchase_links_component", "component_id"),
+    )
+
+    id: Mapped[int] = _pk()
+    article_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("purchase_articles.id", ondelete="CASCADE"), nullable=False
+    )
+    component_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("components.id", ondelete="CASCADE"), nullable=False
+    )
+    pack_amount: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    # Saved from the form's prefill (the component's own base amount), not typed
+    # or read from the receipt: its price proposals stay unticked until the chef
+    # confirms the pack.
+    pack_guessed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    entry_date: Mapped[dt.datetime] = _entry_date()
+    update_date: Mapped[dt.datetime] = _update_date()
+
+    article: Mapped[PurchaseArticle] = relationship(back_populates="links")
+    component: Mapped[Component] = relationship()
+
+
 # --- PRICE_SYNC_STATE (singleton) --------------------------------------------
 
 

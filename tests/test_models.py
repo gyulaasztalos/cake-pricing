@@ -28,6 +28,8 @@ EXPECTED_TABLES = {
     "stock_movements",
     "price_sync_state",
     "app_settings",
+    "purchase_articles",
+    "purchase_links",
 }
 
 
