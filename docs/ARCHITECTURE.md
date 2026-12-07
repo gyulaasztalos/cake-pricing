@@ -394,12 +394,24 @@ as further `source`s.
    * an article the árfigyelő publishes proposes setting `product_id` instead —
      and **rebases** the component to the feed's pack in the same temporal change,
      because the sync writes the feed's pack price against the base amount (Tojás
-     per 1 egg + a 30-egg feed row = 1 759 Ft per egg otherwise). The rebase keeps
-     the current unit price; the next sync brings the feed's. A unit mismatch
+     per 1 egg + a 30-egg feed row = 1 759 Ft per egg otherwise). The price is the
+     árfigyelő's own (`purchase_articles.arfigyelo_price`, the median stored at
+     import, 0013) — never the receipt; only if the feed's rows were untrusted does
+     the rebase keep the current unit price until the sync. A unit mismatch
      (component g, feed ml) is shown but not offered, and the component keeps
      receipt pricing;
    * a receipt line without a shelf price is never imported, and 0 Ft is never
      proposed.
+
+5. **New component from an article.** Every row's menu offers "Új alapanyag
+   hozzáadása…": name (the receipt's, sentence-cased), group, unit and the pack →
+   a new ingredient, already linked. If the árfigyelő publishes the article in
+   that unit, it is born with the Termék azonosító and the feed's price;
+   otherwise its first price is the receipt's shelf price for the pack. A search
+   box (`?q=`) lists unlinked articles by name with or without a suggestion —
+   the only way to reach a product no component resembles yet. Each row shows
+   the chosen component's current alap mennyiség = alap ár. "elrejtés (nem
+   alapanyag)" hides an article from all suggestions for good.
 
 Suggestions score each unlinked article only against components sharing a
 3-letter word fragment with it (`link_suggestions`): all-pairs scoring took 10 s

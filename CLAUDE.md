@@ -273,9 +273,11 @@ hang.
   current price, is the SHELF price (never the coupon price), and goes through the
   chef's review (±50% and `pack_guessed` arrive unticked). Handing a component to
   the sync must REBASE it to the feed's pack (`_id_proposal`): the sync writes the
-  feed's pack price against the base amount. The rebase keeps the CURRENT unit
-  price (a receipt can be years old, and offers saved before the next sync keep
-  that price for good); a refused handover (unit mismatch) keeps receipt pricing.
+  feed's pack price against the base amount. The rebase writes the ÁRFIGYELŐ's
+  price (`arfigyelo_price`, stored at import) — never the receipt, which can be
+  years old; only an untrusted feed price falls back to the current unit price. A
+  refused handover (unit mismatch) keeps receipt pricing. A component created
+  from an article ("Új alapanyag") follows the same rule at birth.
   Suggestions go through the 3-letter-fragment index in `link_suggestions` —
   scoring every article against every component took 10 s per page view. **No receipt is ever stored** — only
   `purchase_articles` (latest shelf price per article). The bookmarklet only

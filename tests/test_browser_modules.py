@@ -479,6 +479,10 @@ def test_purchases_page_with_content_fits_the_phone(page: Page, clean_db, seed_c
     page.wait_for_timeout(250)
     assert page.locator("[data-proposal]").count() == 2  # a price + a handover
     assert page.locator("[data-article]").count() == 1  # the lactose-free one
+    # Open the densest state: "Új alapanyag hozzáadása" shows name/group/unit.
+    page.locator("[data-article] select").first.select_option("new")
+    assert page.locator(".cp-pi-new").first.is_visible()
+    assert page.locator(".cp-pi-current").first.is_hidden()  # a new one has no price yet
     offenders = page.evaluate("""() => {
       const vw = innerWidth, out = [];
       document.querySelectorAll('body *').forEach(el => {
