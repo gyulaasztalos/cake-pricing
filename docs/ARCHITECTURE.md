@@ -301,7 +301,10 @@ because Enter in a field fires the form's *first* submit button.
    **printed name + unit** so it lists "kristálycukor" once. The printed name is
    `components.display_name` (Megjelenítési név) **exactly as typed** when set
    (brands keep their capitals: Nutella), else `name` **lower-cased**
-   (`documents.printed_name`). Merging ignores case.
+   (`documents.printed_name`). Merging ignores case, and needs the same
+   **sub-ingredient list** too: two same-named products with different contents
+   (two mascarpone brands) stay two label entries, so no list — and no allergen
+   marked in it — is ever dropped.
 2. **Render** the chef's template (`app_settings.label_template` /
    `production_sheet_template`; NULL = the built-in default, so improving the
    default reaches uncustomised installs) in an **`ImmutableSandboxedEnvironment`**,
