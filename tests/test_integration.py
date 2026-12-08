@@ -301,3 +301,35 @@ def test_an_older_backup_without_payment_lines_is_backfilled(session):
             "(select sum(amount) from offer_payments p where p.offer_id = o.id)) from offers o"
         )
     )
+
+
+def test_an_older_backup_marks_its_spar_prices_as_paid(session):
+    """Before 0014 every SPAR article came from the paid-price layout: a backup
+    from then has no `paid_price`, and must restore SPAR (not Lidl) as paid."""
+    import datetime as dt
+
+    from app.models import PurchaseArticle
+    from app.services import portability
+
+    _clean(session)
+    session.execute(text("delete from purchase_articles"))
+    when = dt.datetime(2026, 7, 2, tzinfo=dt.UTC)
+    for source in ("spar", "lidl"):
+        session.add(
+            PurchaseArticle(
+                source=source,
+                external_id="X",
+                name="X",
+                last_unit_price=Decimal(100),
+                last_purchase_at=when,
+            )
+        )
+    session.commit()
+    bundle = portability.export_bundle(session)
+    for row in bundle["tables"]["purchase_articles"]:
+        del row["paid_price"]  # what a pre-0014 backup looks like
+
+    portability.import_bundle(session, bundle, replace=True)
+    session.commit()
+    rows = session.execute(text("select source, paid_price from purchase_articles")).all()
+    assert {r.source: r.paid_price for r in rows} == {"spar": True, "lidl": False}

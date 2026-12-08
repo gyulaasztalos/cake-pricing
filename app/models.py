@@ -395,6 +395,9 @@ class PurchaseArticle(Base):
     weighed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     # Shelf price (before coupons) per piece / per kg on the latest purchase.
     last_unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    # ...unless that receipt printed only the price PAID (the older SPAR layout):
+    # then it may be a sale price, and the UI badges it "fizetett ár".
+    paid_price: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     last_purchase_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     # The árfigyelő publishes this article (Lidl: 'lidl-<article no>'), as seen at
     # the latest import. NULL = not in the feed, so only receipts can price it.

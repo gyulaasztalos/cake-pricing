@@ -439,14 +439,36 @@ three real receipts (2025-10 → 2026-04):
   size, which pre-fills the link form (`4*0,33L` is a multipack);
 * **no shelf price** — the amount is what was paid, sale prices included, so a
   promotion can propose a lower price; the ±50% untick and the review are the
-  guard, and SPAR prices are badged "fizetett ár" (a new component created from
+  guard, and such prices are badged "fizetett ár" (a new component created from
   one is born at that price);
 * **any other row in the article block** (quantity, weight, coupon, negative
   amount — none seen yet) makes the receipt *unreadable*: none of its prices are
   imported and the count and the receipts' times are reported, so the next real sample teaches the parser
   instead of a guess pricing a multi-buy total as one piece;
-* the date is local (Europe/Budapest) time; register + transaction + receipt
-  number + time identify a receipt, so one shared twice counts once.
+* the date is local (Europe/Budapest) time; register + transaction (+ receipt
+  number when printed) + time identify a receipt, so one shared twice counts once.
+
+**The szupermarket layout.** A second register layout (the chef's 2026-10
+receipt from a SPAR szupermarket; the three above came from a SPAR market) is
+richer and the same loop reads it:
+* column headers (`ÁFA Megnevezés`, `Menny. Me. Egységár Érték`, a dash rule)
+  are skipped;
+* a multi-buy is a name-only row followed by `6 DB * 239 Ft/DB  1 434`, which
+  must multiply out — so the **shelf price** is printed, and a deposit's own
+  quantity row must agree with the article's;
+* discounts are their own rows under the article (`eC00 SZENTKIRÁLYI KEDV.
+  -360`, `MYSPAR 20% JOKER`), stacked into `line.discount`, never the price;
+  a discount after anything but an article is unreadable;
+* `MYSPAR KUPON` rows are 1 Ft coupon markers (each usually cancelled by a −1
+  discount row), not articles: kept out of the lines but in the reconciliation;
+* the block ends at `ÖSSZESEN:` (not `Összeg:`), and the date sits on the card
+  terminal's `TID:` row.
+Its prices are shelf prices, so they carry NO "fizetett ár" badge: the badge is
+per article (`purchase_articles.paid_price`, 0014), set from the receipt its
+latest price came from (`Receipt.paid_prices`: true only for the older SPAR
+layout). A newer shelf price clears it. 0014 marked every SPAR article imported
+before it as paid (the parser refused the other layout until then), and the
+backup importer does the same for a pre-0014 bundle.
 The PDF is parsed with `pypdf` under bounds (≤ 2 MB, ≤ 4 pages, unencrypted;
 any pypdf error is a 422). Tests build an INVENTED receipt into a PDF with
 WeasyPrint — no real receipt is in the repo.

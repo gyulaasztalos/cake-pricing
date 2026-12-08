@@ -49,6 +49,9 @@ class Receipt:
     # Rows the parser could not place (a layout not seen yet). Such a receipt's
     # prices are not imported at all: a row it skipped may change their meaning.
     unreadable_rows: int = 0
+    # The receipt prints only the price PAID (a sale price included), never the
+    # shelf price: the older SPAR layout. Shown on the article as "fizetett ár".
+    paid_prices: bool = False
 
     @property
     def line_sum(self) -> Decimal:
