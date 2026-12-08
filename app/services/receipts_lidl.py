@@ -35,11 +35,12 @@ from __future__ import annotations
 import datetime as dt
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any
+
+from app.services.receipts import Receipt, ReceiptFormatError, ReceiptLine, to_decimal
 
 SOURCE = "lidl"
 
@@ -52,50 +53,6 @@ _AMOUNT = re.compile(
 )
 _SUMMARY = re.compile(r'<span id="purchase_summary_\d+"[^>]*>(.*?)</span>', re.S)
 _SUMMARY_AMOUNT = re.compile(r"(-?\d{1,3}(?:[  ]\d{3})*|-?\d+)\s*(?:Ft|[a-z]?[A-Z]\d{0,2})?\s*$")
-# Line sum vs RÉSZÖSSZEG: whole forints, so only rounding of weighed lines.
-_TOLERANCE = Decimal("2.5")
-
-
-class ReceiptFormatError(ValueError):
-    """The uploaded file is not a lidl.hu receipt export."""
-
-
-def to_decimal(raw: str | None) -> Decimal | None:
-    if raw is None:
-        return None
-    cleaned = "".join(raw.split()).replace(" ", "").replace(",", ".")
-    try:
-        return Decimal(cleaned) if cleaned else None
-    except InvalidOperation:
-        return None
-
-
-@dataclass
-class ReceiptLine:
-    article_id: str
-    name: str
-    quantity: Decimal
-    unit_price: Decimal  # shelf price per piece / per kg
-    amount: Decimal  # printed line amount
-    weighed: bool
-    discount: Decimal = Decimal(0)  # item-level discounts printed below it
-
-
-@dataclass
-class Receipt:
-    ticket_id: str
-    date: dt.datetime
-    lines: list[ReceiptLine] = field(default_factory=list)
-    subtotal: Decimal | None = None  # RÉSZÖSSZEG
-
-    @property
-    def line_sum(self) -> Decimal:
-        return sum((ln.amount - ln.discount for ln in self.lines), Decimal(0))
-
-    @property
-    def reconciles(self) -> bool:
-        """Do the parsed lines add up to the receipt's own subtotal?"""
-        return self.subtotal is not None and abs(self.line_sum - self.subtotal) <= _TOLERANCE
 
 
 class _Spans(HTMLParser):

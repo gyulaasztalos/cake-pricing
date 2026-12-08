@@ -64,7 +64,9 @@ app/
     calendar.py      .ics generation + month bucketing (Europe/Budapest).
     price_sync.py    XLSX download/parse + temporal price reconciliation.
     purchases.py     Receipt import, name matching, price proposals (§10a).
+    receipts.py      Shop-neutral Receipt / ReceiptLine every receipt parser yields.
     receipts_lidl.py The lidl.hu receipt-export parser (first purchase source).
+    receipts_spar.py The MySPAR receipt-PDF parser (second purchase source).
     mailer.py        SMTP send of the price-change report e-mail.
     portability.py   Export/import serialization.
     documents.py     Címke/Gyártmánylap: ingredient ordering, sandboxed Jinja,
@@ -364,9 +366,12 @@ The árfigyelő covers a fixed basket of basic products, so most ingredients
 (mascarpone, chocolate, fondant…) have no `product_id` and their prices drift.
 [`routers/purchases.py`](../app/routers/purchases.py) +
 [`services/purchases.py`](../app/services/purchases.py) fill that gap from
-receipt exports the chef uploads. Pilot source: **lidl.hu** ("Nyugtáim"), parsed by
-[`services/receipts_lidl.py`](../app/services/receipts_lidl.py); other shops plug in
-as further `source`s.
+receipt exports the chef uploads. Sources: **lidl.hu** ("Nyugtáim"), parsed by
+[`services/receipts_lidl.py`](../app/services/receipts_lidl.py), and **MySPAR**
+receipt PDFs, parsed by [`services/receipts_spar.py`](../app/services/receipts_spar.py)
+(see *SPAR* below); both yield the shop-neutral types of
+[`services/receipts.py`](../app/services/receipts.py), and further shops plug in as
+further `source`s.
 
 1. **Export.** A bookmarklet (source: `static/js/lidl-export.js`, rendered as a
    `javascript:` URL) runs on lidl.hu with the chef's own login, reads lidl.hu's
@@ -374,7 +379,9 @@ as further `source`s.
    never holds a Lidl password or token, and lidl.hu's CSP would block posting the
    data anywhere anyway. The reverse-engineered Lidl Plus *app* API was rejected:
    reCAPTCHA-guarded login, rotating refresh tokens, repeated breakage.
-2. **Upload** (`POST /purchases/import`, ≤ 50 MB). Each receipt is parsed; the
+2. **Upload** (`POST /purchases/import`, ≤ 50 MB and ≤ 500 files in all; Lidl JSON
+   and SPAR PDFs together, told apart by content). One unreadable file refuses
+   the whole upload, naming it. Each receipt is parsed; the
    article lines must add up to the printed RÉSZÖSSZEG (FIZETENDŐ on 2021
    receipts) — a mismatch count is shown as a parser-drift alarm. The endpoint
    is a plain `def` (threadpool): it downloads the árfigyelő XLSX. Validated on 380
@@ -383,8 +390,8 @@ as further `source`s.
    árfigyelő XLSX is fetched to flag articles it publishes (unreachable = not fatal).
 3. **Link once.** Unlinked articles are matched to components the receipts may
    price (active ingredients **without** `product_id`) by an accent/brand-blind
-   matcher that knows Hungarian compounds put the head noun last and that Lidl cuts
-   names at 18 characters. The chef confirms the component and the **pack size in
+   matcher that knows Hungarian compounds put the head noun last and how many
+   characters each shop prints of a name (`NAME_LIMITS`: Lidl 18, SPAR 24). The chef confirms the component and the **pack size in
    the component's unit**; a kept prefill (the base amount) is stored as
    `pack_guessed`.
 4. **Review, then one Save** (`POST /purchases/apply`, recomputed server-side):
@@ -413,6 +420,36 @@ as further `source`s.
    the chosen component's current alap mennyiség = alap ár. "elrejtés (nem
    alapanyag)" hides an article from the suggestions until it is restored under
    "Elrejtett termékek" (`POST /purchases/articles/{id}/unhide`).
+
+**SPAR.** The MySPAR app shows a digital receipt for purchases made with the
+SuperShop card, and shares each as a one-page **text** PDF ("…" → Megosztás; no
+web account, no export API, no OCR needed). The chef saves them to Files /
+iCloud Drive and uploads them, several at a time, through the same form; the
+page shows the date of the latest SPAR purchase already imported. Learnt from
+three real receipts (2025-10 → 2026-04):
+* a row is `VAT-code NAME  amount`; the article lines plus the `DRS GÖNGYÖLEG`
+  bottle-deposit lines (not articles) add up exactly to `Összeg`;
+* **no quantity**: a multi-buy is one line with the total (`NATURAQUA ÁSV.VÍZ
+  1,5L 1 194`). The deposit right after it gives the count away — 50 Ft per
+  bottle, a pack's deposit names its bottles (`DRS GÖNGYÖLEG 4 DB`) — so
+  `DRS GÖNGYÖLEG 300` splits the line into 6 × 199. If it does not divide evenly
+  or follows no article, the receipt is unreadable;
+* **no article number** — the normalised name is the `external_id` (so a renamed
+  product comes back as a new article), but the name usually carries the pack
+  size, which pre-fills the link form (`4*0,33L` is a multipack);
+* **no shelf price** — the amount is what was paid, sale prices included, so a
+  promotion can propose a lower price; the ±50% untick and the review are the
+  guard, and SPAR prices are badged "fizetett ár" (a new component created from
+  one is born at that price);
+* **any other row in the article block** (quantity, weight, coupon, negative
+  amount — none seen yet) makes the receipt *unreadable*: none of its prices are
+  imported and the count and the receipts' times are reported, so the next real sample teaches the parser
+  instead of a guess pricing a multi-buy total as one piece;
+* the date is local (Europe/Budapest) time; register + transaction + receipt
+  number + time identify a receipt, so one shared twice counts once.
+The PDF is parsed with `pypdf` under bounds (≤ 2 MB, ≤ 4 pages, unencrypted;
+any pypdf error is a 422). Tests build an INVENTED receipt into a PDF with
+WeasyPrint — no real receipt is in the repo.
 
 Suggestions score each unlinked article only against components sharing a
 3-letter word fragment with it (`link_suggestions`): all-pairs scoring took 10 s

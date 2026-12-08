@@ -43,7 +43,17 @@ HU: dict[str, str] = {
     "confirm.delete.title": "Biztosan törli?",
     # purchases (Vásárlások): receipt import → component prices
     "purchases.title": "Vásárlások",
-    "purchases.import": "Nyugták importálása (Lidl)",
+    "purchases.import": "Nyugták importálása (Lidl, SPAR)",
+    "purchases.lidl": "Lidl — a lidl.hu-ról, könyvjelzővel",
+    "purchases.spar": "SPAR — a MySPAR alkalmazásból, nyugtánként egy PDF",
+    "purchases.spar_share": (
+        "A MySPAR appban nyisd meg a blokkot, a jobb felső „…” menüben válaszd a "
+        "Megosztást, és mentsd a Fájlokba (pl. iCloud Drive)."
+    ),
+    "purchases.spar_hint": (
+        "A SPAR blokk a kifizetett árat mutatja (akciós árat is), ezért a nagy "
+        "árváltozásokat a mentés előtt érdemes megnézni."
+    ),
     "purchases.step_bookmark": "Egyszer: húzd ezt a gombot a böngésző könyvjelzősávjára:",
     "purchases.bm_name": "Lidl nyugták letöltése",
     "purchases.bm_drag": (
@@ -54,13 +64,28 @@ HU: dict[str, str] = {
         "Kattints a könyvjelzőre, add meg, melyik naptól kellenek a nyugták, és mentsd a fájlt."
     ),
     "purchases.latest": "legutóbbi importált vásárlás",
-    "purchases.step_upload": "Töltsd fel ide a letöltött fájlt:",
+    "purchases.step_upload": (
+        "Töltsd fel ide a fájlokat — a Lidl-fájlt és a SPAR PDF-eket akár egyszerre is:"
+    ),
     "purchases.upload": "Feltöltés",
-    "purchases.bad_file": "Ez nem a Lidl könyvjelzővel letöltött nyugtafájl.",
+    "purchases.bad_file": (
+        "Nem sikerült beolvasni: ez nem a Lidl könyvjelzővel letöltött fájl és nem "
+        "MySPAR nyugta (PDF). Semmi nem került importálásra."
+    ),
     "purchases.imported": "%s nyugta beolvasva: %s új termék, %s frissített ár.",
     "purchases.unreconciled": (
-        "%s nyugta sorai nem adják ki a részösszeget — a Lidl formátuma változhatott, "
+        "%s nyugta sorai nem adják ki a részösszeget — a bolt formátuma változhatott, "
         "ezeknél az árakat érdemes ellenőrizni."
+    ),
+    "purchases.unreadable": (
+        "%s nyugtán olyan sor volt, amit az alkalmazás még nem ismer (pl. mérlegelt "
+        "áru vagy kupon) — ezekből nem vettünk át árat: %s. Ezeket a PDF-eket küldd "
+        "el a fejlesztőnek, hogy a beolvasás megtanulja őket."
+    ),
+    "purchases.paid_price": "fizetett ár",
+    "purchases.paid_price_hint": (
+        "A SPAR blokk nem a polci árat mutatja, hanem a kifizetettet — ez akciós ár is "
+        "lehet. Új alapanyagnál ez lesz a kezdő ár, ezért ellenőrizd."
     ),
     "purchases.feed_unavailable": (
         "Az árfigyelő most nem elérhető, ezért nem derült ki, mely termékeket frissíti "

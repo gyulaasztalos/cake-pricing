@@ -3,8 +3,8 @@
 The árfigyelő sync prices only the components that carry a Termék azonosító,
 and the árfigyelő covers a fixed basket of basic products. Everything else
 (mascarpone, chocolate, fondant, gelatine…) would drift. This module fills that
-gap from receipt exports the chef uploads (pilot source: lidl.hu, see
-receipts_lidl.py; other shops plug in as further sources).
+gap from receipt exports the chef uploads: lidl.hu (receipts_lidl.py) and
+MySPAR PDFs (receipts_spar.py); other shops plug in as further sources.
 
 Rules (owner's decisions, 2026-12-07):
   * ONE price source per component. A component WITH a Termék azonosító belongs
@@ -15,7 +15,8 @@ Rules (owner's decisions, 2026-12-07):
   * The LATEST purchase among a component's linked articles sets the price, and
     only if it is newer than the component's current price (a manual price the
     chef typed after that purchase wins).
-  * The SHELF price (before coupons) is used.
+  * The SHELF price (before coupons) is used where the receipt prints one (Lidl).
+    SPAR prints only the price paid; its sale prices meet the ±50% review rule.
   * Nothing is applied by the upload itself: the chef reviews the proposals and
     one Save applies the ticked ones. A 3x jump either way is unticked by default.
   * No receipt is stored — only one row per article (purchase_articles).
@@ -28,11 +29,12 @@ import re
 import unicodedata
 import warnings
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from difflib import SequenceMatcher
 from functools import lru_cache
 from io import BytesIO
+from zoneinfo import ZoneInfo
 
 import openpyxl
 from sqlalchemy import select
@@ -40,12 +42,15 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models import Component, ComponentPrice, PurchaseArticle, PurchaseLink
 from app.services import price_sync
-from app.services.receipts_lidl import Receipt, to_decimal
+from app.services.receipts import Receipt, to_decimal
 
 # Unticked by default beyond ±50%. Tighter than the árfigyelő's 3x: on the real
 # history, genuine shelf-price moves were -25%..+7%, while a wrong pack (a
 # multipack linked as a single, 250 g vs 100 g) lands at 2x — which 3x misses.
 SUSPICIOUS_RATIO = Decimal("1.5")
+# Shops whose receipt shows the price PAID (sale included), not the shelf price.
+PAID_PRICE_SOURCES = frozenset({"spar"})
+_LOCAL_TZ = ZoneInfo("Europe/Budapest")
 STRONG_MATCH = 0.85
 WEAK_MATCH = 0.6
 
@@ -60,7 +65,18 @@ class ImportResult:
     new_articles: int = 0
     updated_articles: int = 0
     unreconciled: int = 0  # receipts whose lines do not add up (parser drift alarm)
+    unreadable: int = 0  # receipts with rows of an unseen layout: nothing imported
+    unreadable_at: list[str] = field(default_factory=list)  # their local times
     arfigyelo_checked: bool = False
+
+    def __iadd__(self, other: ImportResult) -> ImportResult:
+        """Totals over several sources (one upload may hold Lidl and SPAR files)."""
+        for name in ("receipts", "lines", "new_articles", "updated_articles"):
+            setattr(self, name, getattr(self, name) + getattr(other, name))
+        self.unreconciled += other.unreconciled
+        self.unreadable += other.unreadable
+        self.unreadable_at += other.unreadable_at
+        return self
 
 
 FeedPack = tuple[Decimal, str] | None
@@ -111,8 +127,17 @@ def import_receipts(
     """
     result = ImportResult(arfigyelo_checked=feed is not None)
     latest: dict[str, tuple[dt.datetime, str, Decimal, bool]] = {}
+    seen_tickets: set[str] = set()
     for receipt in receipts:
+        if receipt.ticket_id:
+            if receipt.ticket_id in seen_tickets:
+                continue  # the same receipt twice in one upload (a PDF shared twice)
+            seen_tickets.add(receipt.ticket_id)
         result.receipts += 1
+        if receipt.unreadable_rows:
+            result.unreadable += 1
+            result.unreadable_at.append(f"{receipt.date.astimezone(_LOCAL_TZ):%Y-%m-%d %H:%M}")
+            continue  # a skipped row may be a quantity or a coupon: no price is safe
         if not receipt.reconciles:
             result.unreconciled += 1
         for line in receipt.lines:
@@ -172,6 +197,7 @@ _NOISE = {
     "finom", "friss", "bio", "sk", "ca", "db", "kg", "zsirszegeny",
     "uht", "esl", "oszt", "osztaly", "natur", "original", "classic", "edge",
     "piros", "zold", "sarga", "kek", "lila",
+    "spar", "budget", "despar", "pur", "premium",
 }  # fmt: skip
 _SIZE = re.compile(r"\d+(?:[.,]\d+)?\s*(?:x\s*\d+\s*)?(?:kg|dkg|g|ml|cl|dl|l|db|%)?\b", re.I)
 _SYNONYMS = {"csokolade": "csoki"}
@@ -190,18 +216,20 @@ def _words(text: str) -> tuple[str, ...]:
     return tuple(_SYNONYMS.get(w, w) for w in words if w not in _NOISE and len(w) > 1)
 
 
-_NAME_LIMIT = 18  # Lidl prints at most this many characters of a name
+# How many characters of a name each shop prints: a name that long may be cut.
+NAME_LIMITS = {"lidl": 18, "spar": 24}
+_NAME_LIMIT = NAME_LIMITS["lidl"]
 
 
 @lru_cache(maxsize=16384)
-def _abbreviated(receipt_name: str) -> frozenset[str]:
+def _abbreviated(receipt_name: str, limit: int = _NAME_LIMIT) -> frozenset[str]:
     """Words the receipt visibly shortened: followed by a dot ('LAKT.MENT.'), or
     the last word of a name cut at the print limit ('MASCARPONE LAKTÓZM')."""
     text = unicodedata.normalize("NFKD", receipt_name.lower())
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     tokens = re.findall(r"([a-z]+)(\.?)", text)
     out = {word for word, dot in tokens if dot}
-    if tokens and len(receipt_name.strip()) >= _NAME_LIMIT:
+    if tokens and len(receipt_name.strip()) >= limit:
         out.add(tokens[-1][0])
     return frozenset(out)
 
@@ -228,7 +256,7 @@ def _word_score(comp: str, rec: str, abbreviated: bool = False) -> float:
     return SequenceMatcher(None, comp, rec).ratio() if min(len(comp), len(rec)) >= 5 else 0.0
 
 
-def similarity(receipt_name: str, component_name: str) -> float:
+def similarity(receipt_name: str, component_name: str, name_limit: int = _NAME_LIMIT) -> float:
     """How well the receipt name says "this is the component".
 
     Every component word must find a partner on the receipt. Receipt words that
@@ -238,7 +266,7 @@ def similarity(receipt_name: str, component_name: str) -> float:
     rw, cw = _words(receipt_name), _words(component_name)
     if not rw or not cw:
         return 0.0
-    short = _abbreviated(receipt_name)
+    short = _abbreviated(receipt_name, name_limit)
     # "FEHÉR CSOKOLÁDÉ" on the receipt is the component "Fehércsoki".
     candidates = rw + tuple(a + b for a, b in zip(rw, rw[1:], strict=False))
     component_cover = sum(max(_word_score(c, r, r in short) for r in candidates) for c in cw) / len(
@@ -256,14 +284,18 @@ class Suggestion:
     score: float
 
 
-def suggest(receipt_name: str, components: list[Component], top: int = 3) -> list[Suggestion]:
-    scored = [Suggestion(c, round(similarity(receipt_name, c.name), 2)) for c in components]
+def suggest(
+    receipt_name: str, components: list[Component], top: int = 3, name_limit: int = _NAME_LIMIT
+) -> list[Suggestion]:
+    scored = [
+        Suggestion(c, round(similarity(receipt_name, c.name, name_limit), 2)) for c in components
+    ]
     scored = [s for s in scored if s.score >= WEAK_MATCH]
     return sorted(scored, key=lambda s: (-s.score, s.component.name))[:top]
 
 
 _PACK = re.compile(
-    r"(?:(\d+)\s*[x×]\s*)?(\d+(?:[.,]\d+)?)\s*(kg|dkg|g|ml|cl|dl|l|db)(?![a-záéíóöőúüű])", re.I
+    r"(?:(\d+)\s*[x×*]\s*)?(\d+(?:[.,]\d+)?)\s*(kg|dkg|g|ml|cl|dl|l|db)(?![a-záéíóöőúüű])", re.I
 )
 _TO_BASE = {
     "kg": (1000, "g"), "dkg": (10, "g"), "g": (1, "g"),
@@ -273,7 +305,8 @@ _TO_BASE = {
 
 
 def pack_from_name(name: str) -> tuple[Decimal, str] | None:
-    """'KÓKUSZOLAJ 500ML' → (500, 'ml'); 'TÚRÓDESSZERT 5X30G' → (150, 'g')."""
+    """'KÓKUSZOLAJ 500ML' → (500, 'ml'); 'TÚRÓDESSZERT 5X30G' and SPAR's
+    'COLA 4*0,33L' are multipacks → (150, 'g'), (1320, 'ml')."""
     matches = list(_PACK.finditer(name))
     if not matches:
         return None
@@ -360,7 +393,10 @@ def _hits(
     for word in (*words, *joined):
         for gram in _grams(word):
             positions |= index.get(gram, set())
-    return suggest(article.name, [components[i] for i in sorted(positions)]) if positions else []
+    if not positions:
+        return []
+    limit = NAME_LIMITS.get(article.source, _NAME_LIMIT)
+    return suggest(article.name, [components[i] for i in sorted(positions)], name_limit=limit)
 
 
 def _unlinked_articles(session: Session):

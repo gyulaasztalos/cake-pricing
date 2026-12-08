@@ -7,6 +7,7 @@
 {% if qp.get('receipts') %}
 <p class="cp-pi-note" role="status" data-result="imported">
   {{ t('purchases.imported') | format(qp.get('receipts'), qp.get('new'), qp.get('updated')) }}
+  {% if qp.get('unreadable', '0') != '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.unreadable') | format(qp.get('unreadable'), qp.get('unreadable_at', '')) }}{% endif %}
   {% if qp.get('unreconciled', '0') != '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.unreconciled') | format(qp.get('unreconciled')) }}{% endif %}
   {% if qp.get('feed') == '0' %}<br><span class="cp-badge is-warn">⚠</span> {{ t('purchases.feed_unavailable') }}{% endif %}
 </p>
@@ -23,17 +24,21 @@
 
 <article>
   <header><strong>{{ t('purchases.import') }}</strong></header>
-  <ol class="cp-pi-steps">
+  <p><strong>{{ t('purchases.lidl') }}</strong></p>
+  <ol class="cp-pi-steps" data-source="lidl">
     <li>{{ t('purchases.step_bookmark') }}
       <a role="button" class="outline" href="{{ bookmarklet }}" data-bookmarklet
          onclick="alert({{ t('purchases.bm_drag')|tojson }});return false">{{ m.icon('bookmark') }} {{ t('purchases.bm_name') }}</a></li>
     <li>{{ t('purchases.step_open') }} <a href="https://www.lidl.hu/mre/purchase-history" target="_blank" rel="noopener">www.lidl.hu/mre/purchase-history</a></li>
-    <li>{{ t('purchases.step_click') }}{% if latest_purchase %} <span class="cp-muted">({{ t('purchases.latest') }}: {{ latest_purchase.strftime('%Y-%m-%d') }})</span>{% endif %}</li>
-    <li>{{ t('purchases.step_upload') }}</li>
+    <li>{{ t('purchases.step_click') }}{% if latest.get('lidl') %} <span class="cp-muted">({{ t('purchases.latest') }}: {{ latest['lidl'].strftime('%Y-%m-%d') }})</span>{% endif %}</li>
   </ol>
+  <p><strong>{{ t('purchases.spar') }}</strong></p>
+  <p data-source="spar">{{ t('purchases.spar_share') }}{% if latest.get('spar') %} <span class="cp-muted">({{ t('purchases.latest') }}: {{ latest['spar'].strftime('%Y-%m-%d') }})</span>{% endif %}<br>
+    <small class="cp-muted">{{ t('purchases.spar_hint') }}</small></p>
+  <p>{{ t('purchases.step_upload') }}</p>
   {% if error %}<p class="cp-pi-error" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/purchases/import" enctype="multipart/form-data" class="cp-pi-upload">
-    <input type="file" name="file" accept="application/json,.json" required>
+    <input type="file" name="files" accept="application/json,.json,application/pdf,.pdf" multiple required>
     <button type="submit">{{ m.icon('upload') }} {{ t('purchases.upload') }}</button>
   </form>
 </article>
@@ -63,7 +68,7 @@
           {% if p.old_price is not none %}{{ p.old_price|huf }} → {% endif %}<strong>{{ p.new_price|huf }}</strong>
           {% if p.suspicious %}<span class="cp-badge is-warn" title="{{ t('purchases.suspicious_hint') }}">{{ t('purchases.suspicious') }}</span>{% endif %}
           {% if p.pack_guessed %}<a class="cp-badge is-warn" href="#link-{{ p.component.id }}" title="{{ t('purchases.guessed_hint') }}">{{ t('purchases.guessed') }}</a>{% endif %}</span>
-        <small class="cp-muted">{{ p.article.name }} · {{ p.article.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if p.article.weighed }} · {{ t('purchases.pack') }} {{ p.pack_amount|amount }} {{ p.component.unit }} · {{ p.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
+        <small class="cp-muted">{{ p.article.name }} · {{ p.article.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if p.article.weighed }}{{ ' (' ~ t('purchases.paid_price') ~ ')' if p.article.source in paid_price_sources }} · {{ t('purchases.pack') }} {{ p.pack_amount|amount }} {{ p.component.unit }} · {{ p.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
       </li>
       {% endfor %}
     </ul>
@@ -94,6 +99,7 @@
       <li class="cp-pi-row" data-article="{{ a.external_id }}">
         <input type="hidden" name="article" value="{{ a.id }}">
         <span><strong>{{ a.name }}</strong> <span class="cp-muted">· {{ a.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if a.weighed }} · {{ a.last_purchase_at.strftime('%Y-%m-%d') }}</span>
+          {% if a.source in paid_price_sources %}<span class="cp-badge is-warn" title="{{ t('purchases.paid_price_hint') }}" data-paid-price>{{ t('purchases.paid_price') }}</span>{% endif %}
           {% if a.arfigyelo_id %}<span class="cp-badge is-ok" title="{{ t('purchases.in_feed_hint') }}">Ⓐ</span>{% endif %}</span>
         <div class="cp-pi-fields">
           <select name="component_{{ a.id }}" aria-label="{{ t('purchases.component') }}" onchange="cpPiChoose(this)">

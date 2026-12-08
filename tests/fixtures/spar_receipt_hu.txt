@@ -1,0 +1,30 @@
+     SPAR MAGYARORSZÁG KERESKEDELMI KFT.
+                 9999 PÉLDAVÁROS
+              PÉLDA ÚT 1/1.HRSZ
+          99 SM Példafalva Fő u
+               9999 Példafalva
+                  Fő u. 1.
+
+       ---- NEM ADÓÜGYI BIZONYLAT ----
+
+ C00 MASCARPONE 250G                     899
+ B00 S-BUDGET TÚRÓ 500G                  719
+ C00 COCA-COLA ZERO 4*0,33L              999
+ E00 DRS GÖNGYÖLEG 4 DB                  200
+ C00 CUKORDEKOR VÉRES SZEM25G          1 499
+ C00 SPAR HAMB.MELSZKR.290G              629
+ C00 NATURAQUA ÁSV.VÍZ 1,5L              199
+ E00 DRS GÖNGYÖLEG                        50
+Összeg:                             5 194 FT
+ -------------------------------------------
+Bankkártya                          5 194 FT
+Hűségpont információ
+Összes hűségpont                           5
+
+     KÖSZÖNJÜK  A  VÁSÁRLÁST WWW.SPAR.HU
+
+TRSZ:123456 PÉNZTÁR:101 PÉNZTÁROS:PELDA
+
+NYUGTASZÁM:0001/00001
+2026.07.02.                            09:05
+                  A00000000
