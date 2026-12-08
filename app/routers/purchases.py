@@ -10,8 +10,9 @@ import urllib.parse
 from decimal import Decimal
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -19,7 +20,7 @@ from app.config import settings
 from app.db import get_session
 from app.i18n import t
 from app.models import Component, Group, PurchaseArticle, PurchaseLink
-from app.routers._helpers import decimal_hu, get_or_404, see_other
+from app.routers._helpers import bearer_matches, decimal_hu, get_or_404, see_other
 from app.services import price_sync, receipts_lidl, receipts_spar
 from app.services import purchases as svc
 from app.services.receipts import Receipt, ReceiptFormatError
@@ -194,6 +195,69 @@ def import_file(
         }
     )
     return see_other(session, f"/purchases?{query}")
+
+
+def _require_receipts_token(authorization: str | None = Header(None)) -> None:
+    if not settings.receipts_token:
+        raise HTTPException(status_code=503, detail="receipt upload disabled")
+    if not bearer_matches(authorization, settings.receipts_token):
+        raise HTTPException(status_code=401, detail="invalid token")
+
+
+def _import_one_pdf(session: Session, raw: bytes) -> PlainTextResponse:
+    """Parse + import one MySPAR PDF and COMMIT, then the text the Shortcut shows.
+    Sync: the árfigyelő download takes seconds, so it runs in the threadpool."""
+    try:
+        receipt = receipts_spar.parse_pdf(raw)
+    except ReceiptFormatError as exc:
+        logger.info("receipt API refused a PDF: %s", exc)
+        return PlainTextResponse(t("purchases.api_bad_file"), status_code=422)
+    feed = _feed_catalog()
+    result = svc.import_receipts(
+        session,
+        receipts_spar.SOURCE,
+        [receipt],
+        feed[0] if feed else None,
+        feed[1] if feed else None,
+    )
+    session.commit()  # before the answer: the chef reads "done" as done
+    lines = [
+        t("purchases.imported") % (result.receipts, result.new_articles, result.updated_articles)
+    ]
+    if result.unreadable:
+        lines.append(
+            t("purchases.unreadable") % (result.unreadable, ", ".join(result.unreadable_at))
+        )
+    if result.unreconciled:
+        lines.append(t("purchases.unreconciled") % result.unreconciled)
+    if feed is None:
+        lines.append(t("purchases.feed_unavailable"))
+    lines.append(t("purchases.api_review"))
+    return PlainTextResponse("\n".join(lines))
+
+
+@router.post(
+    "/api/purchases/receipts",
+    response_class=PlainTextResponse,
+    dependencies=[Depends(_require_receipts_token)],
+)
+async def import_receipt_api(request: Request, session: Session = Depends(get_session)):
+    """One MySPAR receipt PDF as the raw request body, from the chef's iOS Shortcut
+    (MySPAR → Megosztás → the Shortcut). Token-gated: the Shortcut has no browser
+    session, so its ingress route skips Authentik ("machines use tokens").
+
+    Answers in plain text the Shortcut shows as-is. Same parser, same bounds
+    (MAX_PDF_BYTES, the page limit) and same `import_receipts` as the upload page;
+    the price changes still wait for the chef's review on /purchases."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > receipts_spar.MAX_PDF_BYTES:
+        return PlainTextResponse(t("purchases.api_too_large"), status_code=413)
+    raw = bytearray()
+    async for chunk in request.stream():  # bounded even without a Content-Length
+        raw += chunk
+        if len(raw) > receipts_spar.MAX_PDF_BYTES:
+            return PlainTextResponse(t("purchases.api_too_large"), status_code=413)
+    return await run_in_threadpool(_import_one_pdf, session, bytes(raw))
 
 
 _ID = re.compile(r"[0-9]{1,18}")

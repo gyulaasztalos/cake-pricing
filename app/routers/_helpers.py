@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
@@ -11,6 +12,15 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import AppSettings, Base
+
+
+def bearer_matches(authorization: str | None, token: str) -> bool:
+    """True if the Authorization header is exactly `Bearer <token>` (constant time).
+
+    Compared as bytes: hmac.compare_digest raises TypeError on non-ASCII str,
+    which would surface as a 500 instead of a clean 401."""
+    got = authorization.encode("utf-8", "ignore") if authorization else b""
+    return hmac.compare_digest(got, f"Bearer {token}".encode())
 
 
 def decimal_hu(raw: str | None) -> Decimal | None:
