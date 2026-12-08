@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.services.receipts_lidl import Receipt, ReceiptLine
+from app.services.receipts import Receipt, ReceiptLine
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("DATABASE_URL"), reason="requires a Postgres DATABASE_URL"
@@ -80,7 +80,7 @@ def _component(session, name, amount, price, *, unit="g", product_id=None, activ
 
 def _receipt(when, *lines):
     return Receipt(
-        ticket_id=f"r{when:%Y%m%d%H%M%S}",
+        ticket_id=f"r{when:%Y%m%d%H%M%S}-" + "-".join(line[0] for line in lines),
         date=when,
         lines=[
             ReceiptLine(art, name, Decimal(1), Decimal(price), Decimal(price), weighed)
@@ -456,7 +456,7 @@ def _upload(client, payload):
     body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
     return client.post(
         "/purchases/import",
-        files={"file": ("lidl.json", body, "application/json")},
+        files={"files": ("lidl.json", body, "application/json")},
         follow_redirects=False,
     )
 

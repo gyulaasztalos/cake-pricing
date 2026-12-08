@@ -270,7 +270,8 @@ hang.
 - **Vásárlások: one price source per component.** A component WITH a `product_id`
   belongs to the árfigyelő sync; receipts never price it and it is not offered for
   linking. A receipt price is applied only if the purchase is NEWER than the
-  current price, is the SHELF price (never the coupon price), and goes through the
+  current price, is the SHELF price (never the coupon price) where the receipt prints
+  one — SPAR prints only the PAID price, see the SPAR rule below — and goes through the
   chef's review (±50% and `pack_guessed` arrive unticked). Handing a component to
   the sync must REBASE it to the feed's pack (`_id_proposal`): the sync writes the
   feed's pack price against the base amount. The rebase writes the ÁRFIGYELŐ's
@@ -284,6 +285,17 @@ hang.
   downloads a file on lidl.hu; never add a Lidl login/token to the app. Parser
   rules in `receipts_lidl.py` each come from a real-receipt failure — keep the
   reconciliation (lines = RÉSZÖSSZEG) green before changing them.
+- **SPAR receipts are MySPAR PDFs, and the parser refuses to guess.** They carry
+  no article number (the name is the id), no shelf price (the PAID price, sale
+  included) and no quantity — a multi-buy is one line with the total, given away
+  only by the bottle deposit after it (n × 50 Ft per bottle → split n ways;
+  shown as "fizetett ár" in the UI). Any row in the article block that is not
+  `VAT NAME  amount` makes the whole receipt *unreadable* — none of its prices
+  are imported, the count is reported — because a skipped quantity or coupon row
+  would turn a multi-buy total into a unit price. Teach `receipts_spar.py` a new
+  row only from a real receipt that shows it; never commit a real receipt (the
+  tests render an invented one with WeasyPrint). One upload may mix Lidl JSON
+  and SPAR PDFs (`_parse_file` sniffs the content), all-or-nothing.
 - **Calendar money**: unpaid → final price; partly paid → "paid / final" +
   method(s); fully paid → paid + method(s) (`calendar.money_line`, shared by the
   month view and the .ics description).

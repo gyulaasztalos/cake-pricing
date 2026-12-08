@@ -12,7 +12,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
@@ -20,14 +20,16 @@ from app.db import get_session
 from app.i18n import t
 from app.models import Component, Group, PurchaseArticle, PurchaseLink
 from app.routers._helpers import decimal_hu, get_or_404, see_other
-from app.services import price_sync, receipts_lidl
+from app.services import price_sync, receipts_lidl, receipts_spar
 from app.services import purchases as svc
+from app.services.receipts import Receipt, ReceiptFormatError
 from app.templating import templates
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # a full multi-year lidl.hu history is ~6 MB
+MAX_UPLOAD_FILES = 500  # a year of SPAR receipts shared one PDF each
 
 
 FeedData = tuple[dict[str, svc.FeedPack], dict[str, Decimal]]
@@ -72,10 +74,13 @@ def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> di
             .order_by(Component.name, PurchaseLink.id)
         )
     )
-    latest = session.scalar(
-        select(PurchaseArticle.last_purchase_at)
-        .order_by(PurchaseArticle.last_purchase_at.desc())
-        .limit(1)
+    # Per shop: the day to export (Lidl) or share (SPAR) receipts from next time.
+    latest = dict(
+        session.execute(
+            select(PurchaseArticle.source, func.max(PurchaseArticle.last_purchase_at)).group_by(
+                PurchaseArticle.source
+            )
+        ).all()  # a list of rows: dict() of the Result itself treats it as a mapping
     )
     return {
         "active_nav": "purchases",
@@ -105,7 +110,8 @@ def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> di
             )
         ),
         "current_all": svc.current_prices(session, [ln.component_id for ln in links]),
-        "latest_purchase": latest,
+        "latest": latest,
+        "paid_price_sources": svc.PAID_PRICE_SOURCES,
         "weak": weak,
         "strong": svc.STRONG_MATCH,
         "imported": request.query_params,
@@ -122,37 +128,68 @@ def purchases_page(
     )
 
 
+def _parse_file(raw: bytes) -> tuple[str, list[Receipt]]:
+    """One uploaded file → (source, receipts), told apart by content, not by name
+    or type (iOS shares a PDF under whatever name the app gave it)."""
+    if raw.startswith(b"%PDF-"):
+        return receipts_spar.SOURCE, [receipts_spar.parse_pdf(raw)]
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ReceiptFormatError("neither a PDF nor a JSON file") from exc
+    return receipts_lidl.SOURCE, list(receipts_lidl.parse_export(data))
+
+
 @router.post("/purchases/import", response_class=HTMLResponse)
 def import_file(
-    request: Request, file: UploadFile = File(...), session: Session = Depends(get_session)
+    request: Request,
+    files: list[UploadFile] = File(...),
+    session: Session = Depends(get_session),
 ):
-    """A plain `def` on purpose: FastAPI runs it in the threadpool. It downloads
+    """Several files at once: lidl.hu exports (JSON) and MySPAR receipts (PDF).
+    All or nothing — one unreadable file refuses the upload, naming it, so a
+    half-imported batch never looks complete.
+
+    A plain `def` on purpose: FastAPI runs it in the threadpool. It downloads
     and parses the árfigyelő XLSX (seconds) — on the event loop that would freeze
     every other request meanwhile."""
-    raw = file.file.read(MAX_UPLOAD_BYTES + 1)
+    by_source: dict[str, list[Receipt]] = {}
+    budget = MAX_UPLOAD_BYTES
+    current = ""
     try:
-        if len(raw) > MAX_UPLOAD_BYTES:
-            raise receipts_lidl.ReceiptFormatError("file too large")
-        receipts = list(receipts_lidl.parse_export(json.loads(raw.decode("utf-8"))))
-    except (UnicodeDecodeError, json.JSONDecodeError, receipts_lidl.ReceiptFormatError) as exc:
-        logger.info("purchase import refused: %s", exc)
+        if len(files) > MAX_UPLOAD_FILES:
+            raise ReceiptFormatError("too many files")
+        for upload in files:
+            current = (upload.filename or "")[:100]
+            raw = upload.file.read(budget + 1)
+            budget -= len(raw)
+            if budget < 0:
+                raise ReceiptFormatError("upload too large")
+            source, receipts = _parse_file(raw)
+            by_source.setdefault(source, []).extend(receipts)
+    except ReceiptFormatError as exc:
+        logger.info("purchase import refused (%r): %s", current, exc)
         ctx = _page_ctx(request, session, weak=False)
-        ctx["error"] = t("purchases.bad_file")
+        ctx["error"] = t("purchases.bad_file") + (f" ({current})" if current else "")
         return templates.TemplateResponse(request, "purchases/index.html", ctx, status_code=422)
     feed = _feed_catalog()
-    result = svc.import_receipts(
-        session,
-        receipts_lidl.SOURCE,
-        receipts,
-        feed[0] if feed else None,
-        feed[1] if feed else None,
-    )
+    result = svc.ImportResult(arfigyelo_checked=feed is not None)
+    for source, receipts in by_source.items():
+        result += svc.import_receipts(
+            session,
+            source,
+            receipts,
+            feed[0] if feed else None,
+            feed[1] if feed else None,
+        )
     query = urllib.parse.urlencode(
         {
             "receipts": result.receipts,
             "new": result.new_articles,
             "updated": result.updated_articles,
             "unreconciled": result.unreconciled,
+            "unreadable": result.unreadable,
+            "unreadable_at": ", ".join(result.unreadable_at[:10]),
             "feed": int(result.arfigyelo_checked),
         }
     )
