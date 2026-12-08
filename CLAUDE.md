@@ -293,7 +293,11 @@ hang.
   szupermarket one (first seen on the chef's 2026-10 receipt) prints a name-only
   row + `n DB * unit Ft/DB  amount`, discounts as `eC00 … -n` rows, `MYSPAR KUPON`
   1 Ft markers and `ÖSSZESEN:` — there the unit price IS the shelf price and the
-  discount goes to `line.discount`, never into the price. Any row neither layout
+  discount goes to `line.discount`, never into the price. The "fizetett ár"
+  badge is therefore per ARTICLE, not per shop: `purchase_articles.paid_price`
+  follows the receipt its latest price came from (`Receipt.paid_prices`, true
+  only for the older SPAR layout; 0014 backfilled existing SPAR rows, and the
+  backup importer does the same for a pre-0014 bundle). Any row neither layout
   explains makes the whole receipt *unreadable* — none of its prices are
   imported, the count is reported — because a skipped quantity or coupon row
   would turn a multi-buy total into a unit price. Teach `receipts_spar.py` a new

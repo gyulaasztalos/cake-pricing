@@ -382,6 +382,29 @@ def test_a_spar_price_is_marked_as_paid_not_shelf(clean_db, session, client):
     assert resp.status_code == 303 and "data-paid-price" in page.text
 
 
+def test_only_the_older_layout_prints_paid_prices():
+    assert receipts_spar.parse_text(TEXT).paid_prices
+    assert not receipts_spar.parse_text(SUPER).paid_prices
+
+
+@needs_db
+def test_a_szupermarket_price_is_a_shelf_price_with_no_badge(clean_db, session, client):
+    resp = _post(client, ("s.pdf", _pdf(SUPER), "application/pdf"))
+    page = client.get("/purchases?q=mascarpone")
+    assert resp.status_code == 303
+    assert "MASCARPONE 250G" in page.text and "data-paid-price" not in page.text
+
+
+@needs_db
+def test_a_newer_shelf_price_clears_the_badge(clean_db, session, client):
+    from app.models import PurchaseArticle
+
+    _post(client, ("old.pdf", _pdf(), "application/pdf"))  # 2026-07-02, paid price
+    _post(client, ("new.pdf", _pdf(SUPER), "application/pdf"))  # 2026-10-12, shelf price
+    article = session.query(PurchaseArticle).filter_by(external_id="MASCARPONE 250G").one()
+    assert (article.last_unit_price, article.paid_price) == (Decimal(949), False)
+
+
 @needs_db
 def test_one_bad_file_refuses_the_whole_upload(clean_db, session, client):
     resp = _post(

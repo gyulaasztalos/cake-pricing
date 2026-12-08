@@ -160,6 +160,7 @@ CREATE TABLE purchase_articles (
     name             TEXT          NOT NULL,          -- as printed (upper case, 18 chars)
     weighed          BOOLEAN       NOT NULL DEFAULT false,  -- price is per kg
     last_unit_price  NUMERIC(12,2) NOT NULL,
+    paid_price       BOOLEAN       NOT NULL DEFAULT false,  -- receipt printed only the PAID price (0014)
     last_purchase_at TIMESTAMPTZ   NOT NULL,
     arfigyelo_id     TEXT,
     arfigyelo_pack   NUMERIC(12,3),

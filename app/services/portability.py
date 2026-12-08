@@ -164,6 +164,15 @@ def import_bundle(
         )
         session.flush()
 
+    # A bundle exported before 0014 has no `paid_price`: its SPAR articles all came
+    # from the older layout, which prints only the price paid. Backfill as 0014 did.
+    articles = tables.get("purchase_articles") or []
+    if articles and "paid_price" not in articles[0]:
+        session.execute(
+            text("UPDATE purchase_articles SET paid_price = true WHERE source = 'spar'")
+        )
+        session.flush()
+
     # Settings: restored only when the bundle carries them, so an older backup
     # (before they were exported) leaves the current settings alone.
     settings_rows = tables.get("app_settings") or []

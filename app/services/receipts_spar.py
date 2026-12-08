@@ -92,7 +92,9 @@ _ARTICLE = re.compile(rf"^([A-Z]\d\d)\s+(\S.*?[^\s-])\s{{2,}}{_AMOUNT}$")
 _NAME_ONLY = re.compile(r"^([A-Z]\d\d)\s+(\S.*\S)$")
 _QUANTITY = re.compile(rf"^(\d{{1,4}})\s+DB\s+\*\s+{_AMOUNT}\s+Ft/DB\s{{2,}}{_AMOUNT}$", re.I)
 _DISCOUNT = re.compile(rf"^e[A-Z]\d\d\s+(\S.*?\S)\s{{2,}}-{_AMOUNT}$")
-_HEADER = re.compile(r"^(?:-{3,}|ÁFA\s+Megnevezés|Menny\.\s+Me\.\s+Egységár\s+Érték)$", re.I)
+# The szupermarket layout's column header: its prices are SHELF prices (Egységár).
+_COLUMNS = re.compile(r"^Menny\.\s+Me\.\s+Egységár\s+Érték$", re.I)
+_HEADER = re.compile(r"^(?:-{3,}|ÁFA\s+Megnevezés)$", re.I)
 _COUPON = re.compile(r"^MYSPAR\s+KUPON$", re.I)
 _TOTAL = re.compile(rf"^(?:Összeg|ÖSSZESEN):\s+{_AMOUNT}\s*FT$", re.I)
 _DEPOSIT = re.compile(r"^DRS\s+G[ÖO]NGY[ÖO]LEG\b(?:\s+(\d+)\s*DB)?", re.I)
@@ -166,6 +168,7 @@ def parse_text(text: str) -> Receipt:
     last = ""  # what a discount row applies to: "article", "coupon" or nothing
     pending = ""  # a name-only row waiting for its quantity row
     end = len(rows)
+    shelf_prices = False
 
     def add(name: str, count: int, unit: Decimal, amount: Decimal) -> None:
         nonlocal deposits, coupons, unknown, last
@@ -211,6 +214,9 @@ def parse_text(text: str) -> Receipt:
                 continue
             unknown += 1  # a name without its quantity row; read this row on its own
             last = ""
+        if _COLUMNS.match(row):
+            shelf_prices = True
+            continue
         if _HEADER.match(row):
             continue
         if match := _DISCOUNT.match(row):
@@ -263,6 +269,7 @@ def parse_text(text: str) -> Receipt:
         lines=lines,
         subtotal=total - deposits - coupons,
         unreadable_rows=unknown,
+        paid_prices=not shelf_prices,
     )
 
 

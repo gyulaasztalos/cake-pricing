@@ -112,7 +112,6 @@ def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> di
         ),
         "current_all": svc.current_prices(session, [ln.component_id for ln in links]),
         "latest": latest,
-        "paid_price_sources": svc.PAID_PRICE_SOURCES,
         "weak": weak,
         "strong": svc.STRONG_MATCH,
         "imported": request.query_params,

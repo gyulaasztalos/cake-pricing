@@ -48,8 +48,6 @@ from app.services.receipts import Receipt, to_decimal
 # history, genuine shelf-price moves were -25%..+7%, while a wrong pack (a
 # multipack linked as a single, 250 g vs 100 g) lands at 2x — which 3x misses.
 SUSPICIOUS_RATIO = Decimal("1.5")
-# Shops whose receipt shows the price PAID (sale included), not the shelf price.
-PAID_PRICE_SOURCES = frozenset({"spar"})
 _LOCAL_TZ = ZoneInfo("Europe/Budapest")
 STRONG_MATCH = 0.85
 WEAK_MATCH = 0.6
@@ -126,7 +124,7 @@ def import_receipts(
     `feed_prices` (árfigyelő id → trusted price) is today's price of each id.
     """
     result = ImportResult(arfigyelo_checked=feed is not None)
-    latest: dict[str, tuple[dt.datetime, str, Decimal, bool]] = {}
+    latest: dict[str, tuple[dt.datetime, str, Decimal, bool, bool]] = {}
     seen_tickets: set[str] = set()
     for receipt in receipts:
         if receipt.ticket_id:
@@ -146,7 +144,13 @@ def import_receipts(
                 continue  # no readable shelf price: never let it become the "latest"
             seen = latest.get(line.article_id)
             if seen is None or receipt.date >= seen[0]:
-                latest[line.article_id] = (receipt.date, line.name, line.unit_price, line.weighed)
+                latest[line.article_id] = (
+                    receipt.date,
+                    line.name,
+                    line.unit_price,
+                    line.weighed,
+                    receipt.paid_prices,
+                )
 
     existing = {
         a.external_id: a
@@ -156,7 +160,7 @@ def import_receipts(
             )
         )
     }
-    for ext_id, (when, name, price, weighed) in latest.items():
+    for ext_id, (when, name, price, weighed, paid) in latest.items():
         article = existing.get(ext_id)
         if article is None:
             article = PurchaseArticle(
@@ -165,6 +169,7 @@ def import_receipts(
                 name=name,
                 weighed=weighed,
                 last_unit_price=price,
+                paid_price=paid,
                 last_purchase_at=when,
             )
             session.add(article)
@@ -173,6 +178,7 @@ def import_receipts(
             article.name = name
             article.weighed = weighed
             article.last_unit_price = price
+            article.paid_price = paid
             article.last_purchase_at = when
             result.updated_articles += 1
         if feed is not None:
