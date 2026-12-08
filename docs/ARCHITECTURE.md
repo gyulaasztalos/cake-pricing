@@ -451,6 +451,21 @@ The PDF is parsed with `pypdf` under bounds (≤ 2 MB, ≤ 4 pages, unencrypted;
 any pypdf error is a 422). Tests build an INVENTED receipt into a PDF with
 WeasyPrint — no real receipt is in the repo.
 
+**One-tap share from the iPhone.** `POST /api/purchases/receipts` takes ONE
+MySPAR PDF as the raw request body, so an iOS Shortcut in the share sheet
+(MySPAR → "…" → Megosztás → the Shortcut) imports it with no save-to-Files and
+no upload page. A Shortcut carries no browser session, so — like the `.ics`
+feed — the endpoint is **token-gated in the app** (`Authorization: Bearer
+RECEIPTS_TOKEN`; empty token ⇒ 503, wrong ⇒ 401) and its IngressRoute rule
+(`pathPrefix: /api/purchases/receipts`, priority 20) **skips Authentik**. The
+token can do nothing but import receipts; an Authentik app password would have
+opened the whole app. Same parser, same bounds (the 2 MB cap is enforced on the
+streamed body, so a chunked request cannot run past it), same `import_receipts`;
+it COMMITS before answering, in plain Hungarian text the Shortcut shows as-is
+(counts, unreadable receipts, árfigyelő unreachable). Price changes still wait
+for the chef's review on `/purchases`. Chef-facing setup:
+[`docs/spar-parancs.md`](spar-parancs.md).
+
 Suggestions score each unlinked article only against components sharing a
 3-letter word fragment with it (`link_suggestions`): all-pairs scoring took 10 s
 per page view on a full history, and the pairs it skips were all false matches.

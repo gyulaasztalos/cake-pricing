@@ -188,7 +188,8 @@ route) — see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 Env-driven ([`app/config.py`](app/config.py)): `APP_LOCALE`,
 `ANONYMIZE_AFTER_YEARS`, `MASS_VOLUME_STEP`, `INTAKE_TOKEN` (empty disables the
-intake API), `CALENDAR_TOKEN` (empty disables the `.ics` feed → 404), the
+intake API), `CALENDAR_TOKEN` (empty disables the `.ics` feed → 404), `RECEIPTS_TOKEN` (empty disables the
+SPAR-receipt Shortcut API → 503), the
 `SMTP_*` group + `MAIL_FROM`/`ORDER_INBOX` (price-report e-mail), and
 `PRICE_SYNC_URL`. `DATABASE_URL` is required.
 
@@ -196,6 +197,8 @@ intake API), `CALENDAR_TOKEN` (empty disables the `.ics` feed → 404), the
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — the pricing model, data model,
   offer lifecycle, intake, inventory, and deployment.
+- [`docs/spar-parancs.md`](docs/spar-parancs.md) — setting up the iPhone Shortcut
+  that sends MySPAR receipts straight in (Hungarian, for the chef).
 - [`CLAUDE.md`](CLAUDE.md) — orientation for AI assistants.
 - [`schema.sql`](schema.sql) — annotated DDL mirror of the ORM + the cost views.
 

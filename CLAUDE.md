@@ -296,6 +296,12 @@ hang.
   row only from a real receipt that shows it; never commit a real receipt (the
   tests render an invented one with WeasyPrint). One upload may mix Lidl JSON
   and SPAR PDFs (`_parse_file` sniffs the content), all-or-nothing.
+  The iPhone Shortcut path, `POST /api/purchases/receipts`, is a machine
+  endpoint: `RECEIPTS_TOKEN` bearer, its own Authentik-skipping IngressRoute
+  rule, ONE PDF as the raw body, commit before the plain-text answer. It must
+  keep using `receipts_spar.parse_pdf` + `import_receipts` (never a second
+  parser) and keep the size bound on the STREAMED body, not only Content-Length.
+  Chef instructions: `docs/spar-parancs.md`.
 - **Calendar money**: unpaid → final price; partly paid → "paid / final" +
   method(s); fully paid → paid + method(s) (`calendar.money_line`, shared by the
   month view and the .ics description).

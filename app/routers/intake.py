@@ -13,7 +13,6 @@ The bearer token is required either way.
 from __future__ import annotations
 
 import datetime as dt
-import hmac
 import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -24,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_session
 from app.models import Customer, Offer
+from app.routers._helpers import bearer_matches
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -46,11 +46,7 @@ class IntakeOffer(BaseModel):
 def _require_token(authorization: str | None = Header(None)) -> None:
     if not settings.intake_token:
         raise HTTPException(status_code=503, detail="intake disabled")
-    expected = f"Bearer {settings.intake_token}".encode()
-    # Compare as bytes: hmac.compare_digest raises TypeError on non-ASCII str,
-    # which would surface as a 500 instead of a clean 401.
-    got = authorization.encode("utf-8", "ignore") if authorization else b""
-    if not hmac.compare_digest(got, expected):
+    if not bearer_matches(authorization, settings.intake_token):
         raise HTTPException(status_code=401, detail="invalid token")
 
 

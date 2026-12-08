@@ -312,3 +312,110 @@ def test_one_bad_file_refuses_the_whole_upload(clean_db, session, client):
     assert resp.status_code == 422
     assert "(&lt;b&gt;bad&lt;/b&gt;.pdf)" in resp.text  # named, and escaped
     assert _articles(session) == {}
+
+
+# --- the iOS Shortcut endpoint (POST /api/purchases/receipts) -------------------------
+
+API = "/api/purchases/receipts"
+
+
+@pytest.fixture
+def api(client, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "receipts_token", "test-receipts-token")
+    return client, {"Authorization": "Bearer test-receipts-token"}
+
+
+def test_the_receipt_api_is_off_without_a_configured_token(client, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "receipts_token", "")
+    assert client.post(API, content=_pdf()).status_code == 503
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "test-receipts-token"}],
+)
+def test_the_receipt_api_refuses_a_missing_or_wrong_token(api, headers):
+    client, _ = api
+    assert client.post(API, content=_pdf(), headers=headers).status_code == 401
+
+
+@needs_db
+def test_a_shared_pdf_is_imported(clean_db, session, api):
+    client, token = api
+    resp = client.post(API, content=_pdf(), headers={**token, "Content-Type": "application/pdf"})
+    assert resp.status_code == 200, resp.text
+    assert resp.headers["content-type"].startswith("text/plain")
+    assert resp.text.startswith("1 nyugta beolvasva:")
+    assert "Vásárlások" in resp.text  # where to review the price changes
+    assert ("spar", "MASCARPONE 250G") in _articles(session)
+
+
+@needs_db
+def test_the_import_is_committed_before_the_answer(clean_db, api, monkeypatch):
+    """The Shortcut reads 200 as done, so the commit cannot wait for teardown."""
+    from app.routers import purchases as router
+
+    order: list[str] = []
+    real = router.PlainTextResponse
+
+    def spy(*args, **kwargs):
+        order.append("respond")
+        return real(*args, **kwargs)
+
+    real_commit = router.Session.commit
+
+    def commit(self):
+        order.append("commit")
+        return real_commit(self)
+
+    monkeypatch.setattr(router, "PlainTextResponse", spy)
+    monkeypatch.setattr(router.Session, "commit", commit)
+    client, token = api
+    assert client.post(API, content=_pdf(), headers=token).status_code == 200
+    assert order.index("commit") < order.index("respond")
+
+
+@needs_db
+def test_an_unreadable_receipt_is_reported_in_the_text(clean_db, session, api):
+    client, token = api
+    resp = client.post(API, content=_pdf(_with_rows("     2 X 199")), headers=token)
+    assert resp.status_code == 200
+    assert "még nem ismer" in resp.text and "2026-07-02 09:05" in resp.text
+    assert _articles(session) == {}
+
+
+@needs_db
+def test_an_unreachable_arfigyelo_is_mentioned(clean_db, api, monkeypatch):
+    from app.routers import purchases as router
+
+    monkeypatch.setattr(router, "_feed_catalog", lambda: None)
+    client, token = api
+    resp = client.post(API, content=_pdf(), headers=token)
+    assert resp.status_code == 200 and "árfigyelő most nem elérhető" in resp.text
+
+
+@pytest.mark.parametrize("data", [b"not a pdf", b"%PDF-1.7 broken", b'{"tickets": []}'])
+def test_anything_but_a_spar_pdf_is_refused(api, data):
+    client, token = api
+    resp = client.post(API, content=data, headers=token)
+    assert resp.status_code == 422
+    assert "nem MySPAR nyugta" in resp.text
+
+
+def test_the_pdf_page_bound_still_applies(api):
+    client, token = api
+    assert client.post(API, content=_pdf(pages=5), headers=token).status_code == 422
+
+
+def test_the_size_bound_applies_with_and_without_a_content_length(api):
+    client, token = api
+    big = b"%PDF-" + b"0" * receipts_spar.MAX_PDF_BYTES
+    resp = client.post(API, content=big, headers=token)
+    assert resp.status_code == 413 and "túl nagy" in resp.text
+    # Chunked (no Content-Length): the streamed read must stop at the bound too.
+    chunks = (big[i : i + 65536] for i in range(0, len(big), 65536))
+    assert client.post(API, content=chunks, headers=token).status_code == 413

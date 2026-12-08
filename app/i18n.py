@@ -91,6 +91,13 @@ HU: dict[str, str] = {
         "Az árfigyelő most nem elérhető, ezért nem derült ki, mely termékeket frissíti "
         "automatikusan. A következő importnál újra megnézzük."
     ),
+    "purchases.api_bad_file": (
+        "Nem sikerült beolvasni: ez nem MySPAR nyugta (PDF). Semmi nem került importálásra."
+    ),
+    "purchases.api_too_large": (
+        "A fájl túl nagy egy MySPAR nyugtához (legfeljebb 2 MB). Semmi nem került importálásra."
+    ),
+    "purchases.api_review": "Az új árakat a Vásárlások oldalon hagyhatod jóvá.",
     "purchases.applied": "%s ár módosítva, %s összetevő átadva az árfigyelőnek.",
     "purchases.proposals": "Árváltozások",
     "purchases.no_proposals": "Nincs új ár: minden összerendelt összetevő ára naprakész.",
