@@ -165,6 +165,86 @@ def test_other_text_is_refused(text):
         receipts_spar.parse_text(text)
 
 
+# --- the szupermarket layout (quantity rows, discount rows, ÖSSZESEN) -------------
+
+SUPER = (Path(__file__).parent / "fixtures" / "spar_receipt_hu_szupermarket.txt").read_text(
+    encoding="utf-8"
+)
+
+
+def _super_with(old: str, new: str) -> str:
+    assert old in SUPER
+    return SUPER.replace(old, new, 1)
+
+
+def test_the_szupermarket_layout_reads_and_reconciles():
+    receipt = receipts_spar.parse_text(SUPER)
+    assert receipt.unreadable_rows == 0
+    assert receipt.reconciles  # lines − discounts + deposits + coupon net = ÖSSZESEN
+    assert [ln.name for ln in receipt.lines] == [
+        "NATURAQUA ÁSV.VÍZ 1,5L",
+        "MASCARPONE 250G",
+        "COCA-COLA ZERO 4*0,33L",
+        "S-BUDGET TÚRÓ 500G",
+        "SPAR MÉLYALMOS TOJÁS10DB",
+    ]  # no DRS, no MYSPAR KUPON
+
+
+def test_a_quantity_row_gives_the_shelf_price_and_the_discount_stays_out_of_it():
+    water, _, _, turo, _ = receipts_spar.parse_text(SUPER).lines
+    assert (water.quantity, water.unit_price, water.amount) == (6, 199, 1194)
+    assert water.discount == 300  # the "KEDV." row: never folded into the price
+    assert (turo.quantity, turo.unit_price, turo.discount) == (2, 719, 288)
+
+
+def test_szupermarket_date_and_ticket_id():
+    receipt = receipts_spar.parse_text(SUPER)
+    assert receipt.date == dt.datetime(2026, 10, 12, 8, 38, tzinfo=dt.UTC)  # CEST
+    assert receipt.ticket_id == "101/4321/0001/00002/202610121038"
+    # Without a receipt number, the register + transaction + time still identify it.
+    no_number = _super_with("NYUGTASZÁM: 0001/00002\n", "")
+    assert receipts_spar.parse_text(no_number).ticket_id == "101/4321/202610121038"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        # a quantity row that does not multiply out
+        ("6 DB * 199 Ft/DB                       1 194", "6 DB * 199 Ft/DB   1 200"),
+        # a name with no quantity row after it
+        ("6 DB * 199 Ft/DB                       1 194\n", ""),
+        # a weighed quantity row: not seen yet
+        ("2 DB * 719 Ft/DB                       1 438", "2,000 KG * 719 Ft/KG   1 438"),
+        # a quantity row with no name above it
+        ("  A00 SPAR MÉLYALMOS TOJÁS10DB           889", "2 DB * 1 Ft/DB   2"),
+        # a discount with no article above it (a deposit is not one)
+        (
+            "  E00 DRS GÖNGYÖLEG 4 DB                 200",
+            "  E00 DRS GÖNGYÖLEG 4 DB                 200\n eC00 VALAMI KEDV.   -100",
+        ),
+        # an explicit quantity the deposit contradicts
+        ("6 DB * 50 Ft/DB                          300", "5 DB * 50 Ft/DB   250"),
+    ],
+)
+def test_szupermarket_rows_that_do_not_fit_make_it_unreadable(old, new):
+    assert receipts_spar.parse_text(_super_with(old, new)).unreadable_rows >= 1
+
+
+def test_szupermarket_pdf_round_trip():
+    receipt = receipts_spar.parse_pdf(_pdf(SUPER))
+    assert receipt.unreadable_rows == 0 and receipt.reconciles and len(receipt.lines) == 5
+
+
+@needs_db
+def test_a_szupermarket_receipt_imports_the_shelf_price(clean_db, session, client):
+    resp = _post(client, ("s.pdf", _pdf(SUPER), "application/pdf"))
+    assert resp.status_code == 303 and "unreadable=0" in resp.headers["location"]
+    found = _articles(session)
+    assert found[("spar", "NATURAQUA ÁSV.VÍZ 1,5L")] == Decimal(199)  # not (1194 − 300) / 6
+    assert found[("spar", "S-BUDGET TÚRÓ 500G")] == Decimal(719)
+    assert not any("KUPON" in name or "DRS" in name for _, name in found)
+
+
 # --- the PDF layer ----------------------------------------------------------------
 
 

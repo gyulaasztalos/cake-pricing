@@ -289,9 +289,13 @@ hang.
   no article number (the name is the id), no shelf price (the PAID price, sale
   included) and no quantity — a multi-buy is one line with the total, given away
   only by the bottle deposit after it (n × 50 Ft per bottle → split n ways;
-  shown as "fizetett ár" in the UI). Any row in the article block that is not
-  `VAT NAME  amount` makes the whole receipt *unreadable* — none of its prices
-  are imported, the count is reported — because a skipped quantity or coupon row
+  shown as "fizetett ár" in the UI). **Two register layouts exist**: the
+  szupermarket one (first seen on the chef's 2026-10 receipt) prints a name-only
+  row + `n DB * unit Ft/DB  amount`, discounts as `eC00 … -n` rows, `MYSPAR KUPON`
+  1 Ft markers and `ÖSSZESEN:` — there the unit price IS the shelf price and the
+  discount goes to `line.discount`, never into the price. Any row neither layout
+  explains makes the whole receipt *unreadable* — none of its prices are
+  imported, the count is reported — because a skipped quantity or coupon row
   would turn a multi-buy total into a unit price. Teach `receipts_spar.py` a new
   row only from a real receipt that shows it; never commit a real receipt (the
   tests render an invented one with WeasyPrint). One upload may mix Lidl JSON

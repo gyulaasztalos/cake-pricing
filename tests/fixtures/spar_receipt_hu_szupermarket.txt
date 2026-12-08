@@ -1,0 +1,38 @@
+    SPAR Magyarország Kereskedelmi Kft.
+           9999 Példaváros Minta út 1
+             9999 Szupermarket
+       9999 Példafalva Fő utca 1
+           ADÓSZÁM: 12345678-2-99
+       ---- NEM ADÓÜGYI BIZONYLAT ----
+  ÁFA Megnevezés
+Menny. Me. Egységár                    Érték
+--------------------------------------------
+  C00 NATURAQUA ÁSV.VÍZ 1,5L
+6 DB * 199 Ft/DB                       1 194
+ eC00 NATURAQUA KEDV.                   -300
+  E00 DRS GÖNGYÖLEG
+6 DB * 50 Ft/DB                          300
+  C00 MASCARPONE 250G                    949
+  C00 COCA-COLA ZERO 4*0,33L           1 197
+  E00 DRS GÖNGYÖLEG 4 DB                 200
+  B00 S-BUDGET TÚRÓ 500G
+2 DB * 719 Ft/DB                       1 438
+ eB00 MYSPAR 20% JOKER                  -288
+  A00 SPAR MÉLYALMOS TOJÁS10DB           889
+  C00 MYSPAR KUPON                         1
+ eC00 MYSPAR 20% JOKER                    -1
+  C00 MYSPAR KUPON
+2 DB * 1 Ft/DB                             2
+--------------------------------------------
+ÖSSZESEN:                           5 581 Ft
+BANKKÁRTYA:                         5 581 Ft
+--------------------------------------------
+Megtakarítás:                         589 Ft
+--------------------------------------------
+TID: S9999101               2026.10.12 10:38
+TRNID: 0000001                   AUTH 000000
+ÖSSZEG/AMOUNT:                      5 581 Ft
+TRSZ: 4321 PÉNZTÁR: 101    PÉNZTÁROS: 999999
+NYUGTASZÁM: 0001/00002
+********************************************
+      KÖSZÖNJÜK A VÁSÁRLÁST!  SPAR.HU

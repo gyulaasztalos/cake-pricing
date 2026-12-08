@@ -445,8 +445,26 @@ three real receipts (2025-10 → 2026-04):
   amount — none seen yet) makes the receipt *unreadable*: none of its prices are
   imported and the count and the receipts' times are reported, so the next real sample teaches the parser
   instead of a guess pricing a multi-buy total as one piece;
-* the date is local (Europe/Budapest) time; register + transaction + receipt
-  number + time identify a receipt, so one shared twice counts once.
+* the date is local (Europe/Budapest) time; register + transaction (+ receipt
+  number when printed) + time identify a receipt, so one shared twice counts once.
+
+**The szupermarket layout.** A second register layout (the chef's 2026-10
+receipt from a SPAR szupermarket; the three above came from a SPAR market) is
+richer and the same loop reads it:
+* column headers (`ÁFA Megnevezés`, `Menny. Me. Egységár Érték`, a dash rule)
+  are skipped;
+* a multi-buy is a name-only row followed by `6 DB * 239 Ft/DB  1 434`, which
+  must multiply out — so the **shelf price** is printed, and a deposit's own
+  quantity row must agree with the article's;
+* discounts are their own rows under the article (`eC00 SZENTKIRÁLYI KEDV.
+  -360`, `MYSPAR 20% JOKER`), stacked into `line.discount`, never the price;
+  a discount after anything but an article is unreadable;
+* `MYSPAR KUPON` rows are 1 Ft coupon markers (each usually cancelled by a −1
+  discount row), not articles: kept out of the lines but in the reconciliation;
+* the block ends at `ÖSSZESEN:` (not `Összeg:`), and the date sits on the card
+  terminal's `TID:` row.
+Its prices still carry the "fizetett ár" badge (the badge is per shop) — merely
+over-cautious there, since a shelf price can be an akció price too.
 The PDF is parsed with `pypdf` under bounds (≤ 2 MB, ≤ 4 pages, unencrypted;
 any pypdf error is a 422). Tests build an INVENTED receipt into a PDF with
 WeasyPrint — no real receipt is in the repo.
