@@ -230,6 +230,36 @@ def test_szupermarket_rows_that_do_not_fit_make_it_unreadable(old, new):
     assert receipts_spar.parse_text(_super_with(old, new)).unreadable_rows >= 1
 
 
+def test_szupermarket_multipack_bought_once_is_not_split():
+    """Code review: the deposit split (an older-layout guess) read a single 6-pack
+    at 1 194 Ft as 6 × 199 — six times too cheap. Here the quantity is printed."""
+    text = _super_with(
+        "  C00 NATURAQUA ÁSV.VÍZ 1,5L\n6 DB * 199 Ft/DB                       1 194",
+        "  C00 NATURAQUA 6X1,5L                 1 194",
+    )
+    receipt = receipts_spar.parse_text(text)
+    assert receipt.unreadable_rows == 0 and receipt.reconciles
+    line = receipt.lines[0]
+    assert (line.name, line.quantity, line.unit_price) == (
+        "NATURAQUA 6X1,5L",
+        1,
+        Decimal(1194),
+    )
+
+
+def test_szupermarket_two_packs_and_their_deposit_agree():
+    text = _super_with(
+        "  C00 COCA-COLA ZERO 4*0,33L           1 197\n"
+        "  E00 DRS GÖNGYÖLEG 4 DB                 200",
+        "  C00 COCA-COLA ZERO 4*0,33L\n2 DB * 1 197 Ft/DB                     2 394\n"
+        "  E00 DRS GÖNGYÖLEG\n8 DB * 50 Ft/DB                          400",
+    )
+    receipt = receipts_spar.parse_text(text)
+    line = next(ln for ln in receipt.lines if ln.name.startswith("COCA"))
+    assert receipt.unreadable_rows == 0
+    assert (line.quantity, line.unit_price) == (2, Decimal(1197))
+
+
 def test_szupermarket_pdf_round_trip():
     receipt = receipts_spar.parse_pdf(_pdf(SUPER))
     assert receipt.unreadable_rows == 0 and receipt.reconciles and len(receipt.lines) == 5
@@ -313,7 +343,7 @@ def client(monkeypatch):
     from app.main import app
     from app.routers import purchases as router
 
-    monkeypatch.setattr(router, "_feed_catalog", lambda: ({}, {}))
+    monkeypatch.setattr(router, "_feed_catalog", lambda: ({}, {}, None))
     return TestClient(app)
 
 
