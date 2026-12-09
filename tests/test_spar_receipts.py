@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from app.services import purchases, receipts_spar
-from app.services.receipts import ReceiptFormatError
+from app.services.receipts import MAX_PDF_BYTES, MAX_PDF_PAGES, ReceiptFormatError
 
 FIXTURE = Path(__file__).parent / "fixtures" / "spar_receipt_hu.txt"
 TEXT = FIXTURE.read_text(encoding="utf-8")
@@ -257,7 +257,7 @@ def test_pdf_round_trip():
     "data",
     [
         b"%PDF-1.7\nnot really a pdf",
-        b"%PDF-" + b"0" * (receipts_spar.MAX_PDF_BYTES + 1),
+        b"%PDF-" + b"0" * (MAX_PDF_BYTES + 1),
     ],
 )
 def test_broken_or_oversized_pdf_is_a_format_error(data):
@@ -267,7 +267,7 @@ def test_broken_or_oversized_pdf_is_a_format_error(data):
 
 def test_a_many_page_pdf_is_not_a_receipt():
     with pytest.raises(ReceiptFormatError):
-        receipts_spar.parse_pdf(_pdf(pages=5))
+        receipts_spar.parse_pdf(_pdf(pages=MAX_PDF_PAGES + 1))
 
 
 # --- matching --------------------------------------------------------------------
@@ -506,17 +506,17 @@ def test_anything_but_a_spar_pdf_is_refused(api, data):
     client, token = api
     resp = client.post(API, content=data, headers=token)
     assert resp.status_code == 422
-    assert "nem MySPAR nyugta" in resp.text
+    assert "nem MySPAR vagy Auchan nyugta" in resp.text
 
 
 def test_the_pdf_page_bound_still_applies(api):
     client, token = api
-    assert client.post(API, content=_pdf(pages=5), headers=token).status_code == 422
+    assert client.post(API, content=_pdf(pages=MAX_PDF_PAGES + 1), headers=token).status_code == 422
 
 
 def test_the_size_bound_applies_with_and_without_a_content_length(api):
     client, token = api
-    big = b"%PDF-" + b"0" * receipts_spar.MAX_PDF_BYTES
+    big = b"%PDF-" + b"0" * MAX_PDF_BYTES
     resp = client.post(API, content=big, headers=token)
     assert resp.status_code == 413 and "túl nagy" in resp.text
     # Chunked (no Content-Length): the streamed read must stop at the bound too.

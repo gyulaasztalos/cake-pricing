@@ -23,7 +23,7 @@ class Settings:
     # token disables it entirely (404).
     calendar_token: str = os.getenv("CALENDAR_TOKEN", "")
     # Bearer token for POST /api/purchases/receipts — the chef's iOS Shortcut
-    # shares a MySPAR receipt PDF straight from the app, with no browser session
+    # shares a MySPAR / Auchan receipt PDF straight from the app, with no browser session
     # to pass Authentik (its ingress route skips forward-auth, like the feed).
     # Empty = the endpoint is disabled (503).
     receipts_token: str = os.getenv("RECEIPTS_TOKEN", "")

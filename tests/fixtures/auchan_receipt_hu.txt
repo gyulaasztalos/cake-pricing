@@ -1,0 +1,60 @@
+            MH Magyarország Kft.
+                9999 PÉLDAVÁROS
+              PÉLDA UTCA 1.
+             Auchan Példaváros
+              9999 Példaváros
+               Minta tér 1.
+           ADÓSZÁM: 00000000-0-00
+       -----       NYUGTA       -----
+--------------------------------------------
+  ÁFA MEGNEVEZÉS
+MENNYISÉG * EGYSÉGÁR                   ÉRTÉK
+--------------------------------------------
+  C00 MASCARPONE 250G                    899
+ eC00 Bizalompont kedvezmény              -2
+  A00 AN 10DB M.A.TOJAS L
+3 db * 914 Ft/db                       2 742
+ eA00 Bizalompont kedvezmény              -1
+  C00 KRISTALYCUKOR 1KG
+2 db * 350 Ft/db                         700
+  C00 HABTEJSZIN 30% 500ML             1 499
+ eC00 Bizalom bónusz kedv.              -300
+  C00 ETCSOKOLADE 100G                   699
+ fC00 Bizalompont kedvezmény               1
+  C00 SZENTK. CSENDES 1,5L
+6 db * 239 Ft/db                       1 434
+ eC00 Szentkirályi1,5L 6db              -240
+  E00 VISSZAVALTASI DIJ
+6 db * 50 Ft/db                          300
+  C00 COCA-COLA ZERO4X0.33             1 189
+  E00 VISSZAVALTASI DIJ                  200
+  C00 PP ORGANZA SZALAG GL               299
+  C00 PP ORGANZA SZALAG GL               269
+--------------------------------------------
+ÖSSZESEN:                           9 688 Ft
+Bankkártya                          9 688 Ft
+--------------------------------------------
+TÉTELEK SZÁMA 22
+Teljes árengedmény:                     -542
+Bizalompont kedvezmény            -2
+MH MAGYARORSZÁG KFT
+AUCHAN PÉLDAVÁROS
+PÉLDAVÁROS MINTA TÉR 1
+TERMINAL ID:                    ****0000
+KÁRTYA/CARD:                  Visa DEBIT
+000000******0000
+26/11/20 10:05                      0000
+ELADÁS - SALE
+ÖSSZEG/AMOUNT:9 688 Ft
+Bizalomkártya
+  *********0000
+  RÉSZLETEKET KERESD AZ OKAUCHAN APP-BAN!
+tranzakció száma: 0000000000000000000000000
+--------------------------------------------
+Felhasználó 000001     Üzlet: 099Szám: 12345
+Dátum: 2026.11.20.   Pénztár: 601 Idő: 10:01
+--------------------------------------------
+NYUGTASZÁM:                       0001/00001
+2026.11.20.                            10:05
+          NAV Ellenőrző kód:00000
+                 APA00000000

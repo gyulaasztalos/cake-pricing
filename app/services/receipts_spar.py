@@ -69,15 +69,18 @@ from __future__ import annotations
 import datetime as dt
 import re
 from decimal import Decimal
-from io import BytesIO
 from zoneinfo import ZoneInfo
 
-from app.services.receipts import Receipt, ReceiptFormatError, ReceiptLine, to_decimal
+from app.services.receipts import (
+    Receipt,
+    ReceiptFormatError,
+    ReceiptLine,
+    pdf_text,
+    to_decimal,
+)
+from app.services.receipts import article_id_from_name as article_id
 
 SOURCE = "spar"
-
-MAX_PDF_BYTES = 2 * 1024 * 1024  # a real one is ~25 KB: bounds the PDF parser's work
-_MAX_PAGES = 4  # a real one has 1
 
 _LOCAL_TZ = ZoneInfo("Europe/Budapest")
 
@@ -102,31 +105,6 @@ DEPOSIT_PER_BOTTLE = Decimal(50)  # Ft, the Hungarian DRS deposit since 2024
 # "2026.07.02.   09:05" on its own row, or "TID: S…   2026.10.12 10:38".
 _WHEN = re.compile(r"(?:^|\s)(\d{4})\.(\d{2})\.(\d{2})\.?\s+(\d{1,2}):(\d{2})$")
 _FIELD = re.compile(r"\b(TRSZ|PÉNZTÁR|NYUGTASZÁM):\s*(\S+)")
-
-
-def pdf_text(data: bytes) -> str:
-    """The text of a MySPAR receipt PDF. ReceiptFormatError on anything that is
-    not a small, readable, unencrypted PDF."""
-    from pypdf import PdfReader  # imported here: only the SPAR upload needs it
-
-    if len(data) > MAX_PDF_BYTES:
-        raise ReceiptFormatError("PDF too large for a receipt")
-    try:
-        reader = PdfReader(BytesIO(data))
-        if reader.is_encrypted:
-            raise ReceiptFormatError("encrypted PDF")
-        if not 0 < len(reader.pages) <= _MAX_PAGES:
-            raise ReceiptFormatError("not a one-receipt PDF")
-        return "\n".join(page.extract_text() or "" for page in reader.pages)
-    except ReceiptFormatError:
-        raise
-    except Exception as exc:  # pypdf raises many types on a malformed file: a 422, never a 500
-        raise ReceiptFormatError("unreadable PDF") from exc
-
-
-def article_id(name: str) -> str:
-    """The receipt has no article number: the name, spacing normalised, is the id."""
-    return " ".join(name.split()).upper()
 
 
 def _split_multibuy(

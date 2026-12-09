@@ -3,8 +3,9 @@
 The árfigyelő sync prices only the components that carry a Termék azonosító,
 and the árfigyelő covers a fixed basket of basic products. Everything else
 (mascarpone, chocolate, fondant, gelatine…) would drift. This module fills that
-gap from receipt exports the chef uploads: lidl.hu (receipts_lidl.py) and
-MySPAR PDFs (receipts_spar.py); other shops plug in as further sources.
+gap from receipt exports the chef uploads: lidl.hu (receipts_lidl.py), MySPAR
+PDFs (receipts_spar.py) and Auchan PDFs (receipts_auchan.py); other shops plug
+in as further sources.
 
 Rules (owner's decisions, 2026-12-07):
   * ONE price source per component. A component WITH a Termék azonosító belongs
@@ -15,8 +16,12 @@ Rules (owner's decisions, 2026-12-07):
   * The LATEST purchase among a component's linked articles sets the price, and
     only if it is newer than the component's current price (a manual price the
     chef typed after that purchase wins).
-  * The SHELF price (before coupons) is used where the receipt prints one (Lidl).
-    SPAR prints only the price paid; its sale prices meet the ±50% review rule.
+  * The SHELF price (before coupons) is used where the receipt prints one (Lidl,
+    Auchan, the SPAR szupermarket). The older SPAR layout prints only the price
+    paid; its sale prices meet the ±50% review rule.
+  * A name-identified article (SPAR, Auchan) seen at two different shelf prices
+    on ONE receipt is two products under one cut name: that receipt prices
+    neither, rather than pick one.
   * Nothing is applied by the upload itself: the chef reviews the proposals and
     one Save applies the ticked ones. A 3x jump either way is unticked by default.
   * No receipt is stored — only one row per article (purchase_articles).
@@ -68,7 +73,7 @@ class ImportResult:
     arfigyelo_checked: bool = False
 
     def __iadd__(self, other: ImportResult) -> ImportResult:
-        """Totals over several sources (one upload may hold Lidl and SPAR files)."""
+        """Totals over several sources (one upload may hold Lidl, SPAR and Auchan files)."""
         for name in ("receipts", "lines", "new_articles", "updated_articles"):
             setattr(self, name, getattr(self, name) + getattr(other, name))
         self.unreconciled += other.unreconciled
@@ -138,10 +143,15 @@ def import_receipts(
             continue  # a skipped row may be a quantity or a coupon: no price is safe
         if not receipt.reconciles:
             result.unreconciled += 1
+        prices: dict[str, set[Decimal]] = {}
+        for line in receipt.lines:
+            prices.setdefault(line.article_id, set()).add(line.unit_price)
         for line in receipt.lines:
             result.lines += 1
             if line.unit_price <= 0:
                 continue  # no readable shelf price: never let it become the "latest"
+            if len(prices[line.article_id]) > 1:
+                continue  # one id at two prices: a cut name shared by two products
             seen = latest.get(line.article_id)
             if seen is None or receipt.date >= seen[0]:
                 latest[line.article_id] = (
@@ -204,6 +214,7 @@ _NOISE = {
     "uht", "esl", "oszt", "osztaly", "natur", "original", "classic", "edge",
     "piros", "zold", "sarga", "kek", "lila",
     "spar", "budget", "despar", "pur", "premium",
+    "auchan", "an",
 }  # fmt: skip
 _SIZE = re.compile(r"\d+(?:[.,]\d+)?\s*(?:x\s*\d+\s*)?(?:kg|dkg|g|ml|cl|dl|l|db|%)?\b", re.I)
 _SYNONYMS = {"csokolade": "csoki"}
@@ -223,7 +234,7 @@ def _words(text: str) -> tuple[str, ...]:
 
 
 # How many characters of a name each shop prints: a name that long may be cut.
-NAME_LIMITS = {"lidl": 18, "spar": 24}
+NAME_LIMITS = {"lidl": 18, "spar": 24, "auchan": 20}
 _NAME_LIMIT = NAME_LIMITS["lidl"]
 
 

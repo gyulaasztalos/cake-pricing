@@ -35,6 +35,8 @@
   <p><strong>{{ t('purchases.spar') }}</strong></p>
   <p data-source="spar">{{ t('purchases.spar_share') }}{% if latest.get('spar') %} <span class="cp-muted">({{ t('purchases.latest') }}: {{ latest['spar'].strftime('%Y-%m-%d') }})</span>{% endif %}<br>
     <small class="cp-muted">{{ t('purchases.spar_hint') }}</small></p>
+  <p><strong>{{ t('purchases.auchan') }}</strong></p>
+  <p data-source="auchan">{{ t('purchases.auchan_share') }}{% if latest.get('auchan') %} <span class="cp-muted">({{ t('purchases.latest') }}: {{ latest['auchan'].strftime('%Y-%m-%d') }})</span>{% endif %}</p>
   <p>{{ t('purchases.step_upload') }}</p>
   {% if error %}<p class="cp-pi-error" role="alert">{{ error }}</p>{% endif %}
   <form method="post" action="/purchases/import" enctype="multipart/form-data" class="cp-pi-upload">

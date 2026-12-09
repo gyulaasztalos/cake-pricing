@@ -67,6 +67,7 @@ app/
     receipts.py      Shop-neutral Receipt / ReceiptLine every receipt parser yields.
     receipts_lidl.py The lidl.hu receipt-export parser (first purchase source).
     receipts_spar.py The MySPAR receipt-PDF parser (second purchase source).
+    receipts_auchan.py The Auchan receipt-PDF parser (third purchase source).
     mailer.py        SMTP send of the price-change report e-mail.
     portability.py   Export/import serialization.
     documents.py     Címke/Gyártmánylap: ingredient ordering, sandboxed Jinja,
@@ -369,9 +370,11 @@ The árfigyelő covers a fixed basket of basic products, so most ingredients
 receipt exports the chef uploads. Sources: **lidl.hu** ("Nyugtáim"), parsed by
 [`services/receipts_lidl.py`](../app/services/receipts_lidl.py), and **MySPAR**
 receipt PDFs, parsed by [`services/receipts_spar.py`](../app/services/receipts_spar.py)
-(see *SPAR* below); both yield the shop-neutral types of
-[`services/receipts.py`](../app/services/receipts.py), and further shops plug in as
-further `source`s.
+(see *SPAR* below), and **Auchan** receipt PDFs, parsed by
+[`services/receipts_auchan.py`](../app/services/receipts_auchan.py) (see *Auchan*
+below); all yield the shop-neutral types of
+[`services/receipts.py`](../app/services/receipts.py) (which also holds the shared
+PDF text layer), and further shops plug in as further `source`s.
 
 1. **Export.** A bookmarklet (source: `static/js/lidl-export.js`, rendered as a
    `javascript:` URL) runs on lidl.hu with the chef's own login, reads lidl.hu's
@@ -380,7 +383,8 @@ further `source`s.
    data anywhere anyway. The reverse-engineered Lidl Plus *app* API was rejected:
    reCAPTCHA-guarded login, rotating refresh tokens, repeated breakage.
 2. **Upload** (`POST /purchases/import`, ≤ 50 MB and ≤ 500 files in all; Lidl JSON
-   and SPAR PDFs together, told apart by content). One unreadable file refuses
+   and SPAR / Auchan PDFs together, told apart by content — a PDF whose header
+   names Auchan is Auchan's, any other must be a MySPAR receipt). One unreadable file refuses
    the whole upload, naming it. Each receipt is parsed; the
    article lines must add up to the printed RÉSZÖSSZEG (FIZETENDŐ on 2021
    receipts) — a mismatch count is shown as a parser-drift alarm. The endpoint
@@ -391,7 +395,7 @@ further `source`s.
 3. **Link once.** Unlinked articles are matched to components the receipts may
    price (active ingredients **without** `product_id`) by an accent/brand-blind
    matcher that knows Hungarian compounds put the head noun last and how many
-   characters each shop prints of a name (`NAME_LIMITS`: Lidl 18, SPAR 24). The chef confirms the component and the **pack size in
+   characters each shop prints of a name (`NAME_LIMITS`: Lidl 18, SPAR 24, Auchan 20). The chef confirms the component and the **pack size in
    the component's unit**; a kept prefill (the base amount) is stored as
    `pack_guessed`.
 4. **Review, then one Save** (`POST /purchases/apply`, recomputed server-side):
@@ -408,7 +412,10 @@ further `source`s.
      (component g, feed ml) is shown but not offered, and the component keeps
      receipt pricing;
    * a receipt line without a shelf price is never imported, and 0 Ft is never
-     proposed.
+     proposed;
+   * a name-identified article (SPAR, Auchan) seen at two different prices on
+     ONE receipt is two products sharing a cut name (`PP ORGANZA SZALAG GL` at
+     299 and 269): that receipt prices neither, rather than pick one.
 
 5. **New component from an article.** Every row's menu offers "Új alapanyag
    hozzáadása…": name (the receipt's, sentence-cased), group, unit and the pack →
@@ -469,12 +476,35 @@ latest price came from (`Receipt.paid_prices`: true only for the older SPAR
 layout). A newer shelf price clears it. 0014 marked every SPAR article imported
 before it as paid (the parser refused the other layout until then), and the
 backup importer does the same for a pre-0014 bundle.
-The PDF is parsed with `pypdf` under bounds (≤ 2 MB, ≤ 4 pages, unencrypted;
-any pypdf error is a 422). Tests build an INVENTED receipt into a PDF with
-WeasyPrint — no real receipt is in the repo.
+The PDF is parsed with `pypdf` under bounds (≤ 2 MB, ≤ 10 pages — Auchan's run
+to 2-3 — unencrypted; any pypdf error is a 422). Tests build an INVENTED receipt
+into a PDF with WeasyPrint — no real receipt is in the repo.
+
+**Auchan.** The Auchan app gives a receipt PDF for purchases made with the
+Bizalomkártya (a text PDF again, 2-3 pages: the article block may break across a
+page, the last page is often blank). Learnt from three real receipts (2026-10 →
+2026-11, one store). The register layout is the SPAR szupermarket's, so the
+prices are **shelf** prices (no "fizetett ár" badge):
+* `ÁFA MEGNEVEZÉS` / `MENNYISÉG * EGYSÉGÁR ÉRTÉK` / dash rules are headers; a
+  quantity of 1 is not printed, more is `3 db * 914 Ft/db  2 742` under a
+  name-only row (it must multiply out); the block ends at `ÖSSZESEN:`;
+* discounts are rows under their article: `eC00 … -n` (Bizalompont kedvezmény,
+  Bizalom bónusz kedv., a multi-buy promotion) lowers `line.discount`, and
+  `fC00 Bizalompont kedvezmény  1` — positive, seen once — takes back a rounded
+  loyalty-point forint (all three receipts reconcile only that way);
+* `VISSZAVALTASI DIJ` is the bottle deposit: not an article, and never a
+  multi-buy count — Auchan prints quantities, so a 4-pack's 200 Ft after a
+  single line is just its bottles;
+* names are cut at **20** characters, so different products share one (above);
+* the shop is recognised by the word "Auchan" in the header, never the city:
+  every store is the one `source = "auchan"` (article names are chain-wide).
+  The store NUMBER (`Üzlet: 023`) + register + `NYUGTASZÁM` + time make the
+  ticket id, so two stores' identical register numbers never merge;
+* a weight row (`kg`), a negative article amount, a discount after a deposit,
+  or any other unseen row makes the receipt *unreadable*, as at SPAR.
 
 **One-tap share from the iPhone.** `POST /api/purchases/receipts` takes ONE
-MySPAR PDF as the raw request body, so an iOS Shortcut in the share sheet
+MySPAR or Auchan PDF as the raw request body, so an iOS Shortcut in the share sheet
 (MySPAR → "…" → Megosztás → the Shortcut) imports it with no save-to-Files and
 no upload page. A Shortcut carries no browser session, so — like the `.ics`
 feed — the endpoint is **token-gated in the app** (`Authorization: Bearer
