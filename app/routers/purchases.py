@@ -21,7 +21,13 @@ from app.db import get_session
 from app.i18n import t
 from app.models import Component, Group, PurchaseArticle, PurchaseLink
 from app.routers._helpers import bearer_matches, decimal_hu, get_or_404, see_other
-from app.services import price_sync, receipts_auchan, receipts_lidl, receipts_spar
+from app.services import (
+    arfigyelo_match,
+    price_sync,
+    receipts_auchan,
+    receipts_lidl,
+    receipts_spar,
+)
 from app.services import purchases as svc
 from app.services.receipts import MAX_PDF_BYTES, Receipt, ReceiptFormatError, pdf_text
 from app.templating import templates
@@ -33,19 +39,21 @@ MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # a full multi-year lidl.hu history is ~6 M
 MAX_UPLOAD_FILES = 500  # a year of SPAR / Auchan receipts shared one PDF each
 
 
-FeedData = tuple[dict[str, svc.FeedPack], dict[str, Decimal]]
+FeedData = tuple[dict[str, svc.FeedPack], dict[str, Decimal], arfigyelo_match.FeedIndex | None]
 
 
 def _feed_catalog() -> FeedData | None:
-    """Today's árfigyelő: ids → packs, and ids → trusted prices (the same median
-    the daily sync writes), or None when it cannot be read. Never fatal: the
-    import still works, it just cannot tell which articles the sync covers."""
+    """Today's árfigyelő: ids → packs, ids → trusted prices (the same median the
+    daily sync writes) and the products searchable by name, or None when it
+    cannot be read. Never fatal: the import still works, it just cannot tell
+    which articles the sync covers."""
     try:
         data = price_sync.fetch_xlsx(settings.price_sync_url)
         prices = {
             pid: feed.value for pid, feed in price_sync.parse_prices(data).items() if feed.reliable
         }
-        return svc.arfigyelo_catalog(data), prices
+        index = arfigyelo_match.FeedIndex.from_xlsx(data)
+        return index.catalog(), prices, index
     except Exception:
         logger.warning("purchase import: árfigyelő not reachable", exc_info=True)
         return None
@@ -62,6 +70,21 @@ def bookmarklet_href() -> str:
         code = code.replace(f"__{key.upper()}__", json.dumps(t(f"purchases.bm_{key}")))
     one_line = " ".join(part.strip() for part in code.splitlines() if part.strip())
     return "javascript:" + urllib.parse.quote(one_line, safe="")
+
+
+ProposalRow = tuple[svc.PriceProposal | None, svc.MatchProposal | None]
+
+
+def _proposal_rows(
+    price_props: list[svc.PriceProposal], match_props: list[svc.MatchProposal]
+) -> list[ProposalRow]:
+    by_component = {mp.component.id: mp for mp in match_props}
+    rows: list[tuple[Component, ProposalRow]] = [
+        (p.component, (p, by_component.pop(p.component.id, None))) for p in price_props
+    ]
+    rows += [(mp.component, (None, mp)) for mp in by_component.values()]
+    rows.sort(key=lambda r: (r[0].name.casefold(), r[0].id))
+    return [row for _, row in rows]
 
 
 def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> dict:
@@ -88,6 +111,9 @@ def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> di
         "bookmarklet": bookmarklet_href(),
         "price_props": price_props,
         "id_props": id_props,
+        # One block per component: its receipt price proposal (if any) first, then
+        # its árfigyelő name matches (if any) under it, sorted by component name.
+        "proposal_rows": _proposal_rows(price_props, svc.match_proposals(session)),
         "suggestions": (
             svc.search_articles(session, q)
             if q.strip()
@@ -191,6 +217,7 @@ def import_file(
             receipts,
             feed[0] if feed else None,
             feed[1] if feed else None,
+            feed[2] if feed else None,
         )
     query = urllib.parse.urlencode(
         {
@@ -229,6 +256,7 @@ def _import_one_pdf(session: Session, raw: bytes) -> PlainTextResponse:
         [receipt],
         feed[0] if feed else None,
         feed[1] if feed else None,
+        feed[2] if feed else None,
     )
     session.commit()  # before the answer: the chef reads "done" as done
     lines = [
@@ -346,13 +374,30 @@ async def save_links(request: Request, session: Session = Depends(get_session)):
     return see_other(session, f"/purchases?{query}#suggestions")
 
 
+_MAX_PRODUCT_ID = 64  # the feed's ids are EANs or 'chain-<number>'
+
+
+def _picked(raw: list[str]) -> dict[int, str]:
+    """'<component id>:<product id>' per chosen feed product; '' (none of
+    these) and anything malformed are dropped. Only an id the server itself
+    offered for that component is applied (`svc.apply` re-derives the options)."""
+    out: dict[int, str] = {}
+    for value in raw:
+        component, sep, product = value.partition(":")
+        component_id = _id(component)
+        if sep and component_id is not None and 0 < len(product) <= _MAX_PRODUCT_ID:
+            out[component_id] = product
+    return out
+
+
 @router.post("/purchases/apply")
 def apply_proposals(
     price: list[int] = Form(default=[]),
     setid: list[int] = Form(default=[]),
+    match: list[str] = Form(default=[]),
     session: Session = Depends(get_session),
 ):
-    changed, ids = svc.apply(session, set(price), set(setid))
+    changed, ids = svc.apply(session, set(price), set(setid), _picked(match))
     return see_other(session, f"/purchases?applied={changed}&ids={ids}")
 
 

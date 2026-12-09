@@ -30,7 +30,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ExcludeConstraint
+from sqlalchemy.dialects.postgresql import JSONB, ExcludeConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -410,6 +410,12 @@ class PurchaseArticle(Base):
     # The feed's price for that pack (median across chains, like the daily sync;
     # NULL when the feed's rows disagree too much to trust). A handover writes it.
     arfigyelo_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    # Not published under its own id (SPAR / Auchan print no barcode): the shop's
+    # feed products whose NAME could be this article, as seen at the latest import
+    # — [{id, name, pack, unit, price}], best first. The chef picks one (or none)
+    # to hand the linked component over to the sync. NULL = not searched (the
+    # feed was unreachable, or the exact id above was found); [] = nothing similar.
+    arfigyelo_matches: Mapped[list[dict] | None] = mapped_column(JSONB)
     # Chef said "not an ingredient": never suggested again.
     ignored: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     entry_date: Mapped[dt.datetime] = _entry_date()

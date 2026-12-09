@@ -108,6 +108,15 @@ HU: dict[str, str] = {
     "purchases.proposals": "Árváltozások",
     "purchases.no_proposals": "Nincs új ár: minden összerendelt összetevő ára naprakész.",
     "purchases.set_id": "az árfigyelő is közli — Termék azonosító beállítása:",
+    "purchases.match_found": "Az árfigyelőben hasonló nevű termék is van ennél a boltnál:",
+    "purchases.match_label": "Árfigyelő termék: %s",
+    "purchases.match_none": "— egyik sem (marad a nyugtás ár) —",
+    "purchases.match_scaled": "(a mostani egységárral)",
+    "purchases.match_hint": (
+        "Az ár az árfigyelő láncok közti középára a termék kiszerelésére. A választott "
+        "termék azonosítója az összetevőé lesz, onnantól az árfigyelő frissíti; a "
+        "nyugtás árat ilyenkor nem menti"
+    ),
     "purchases.suspicious": "±50% felett",
     "purchases.guessed": "feltételezett kiszerelés",
     "purchases.guessed_hint": (

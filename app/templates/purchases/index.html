@@ -47,7 +47,7 @@
 
 <article id="proposals">
   <header><strong>{{ t('purchases.proposals') }}</strong></header>
-  {% if price_props or id_props %}
+  {% if proposal_rows or id_props %}
   <form method="post" action="/purchases/apply">
     <ul class="cp-pi-list">
       {% for p in id_props %}
@@ -62,15 +62,40 @@
         {% endif %}
       </li>
       {% endfor %}
-      {% for p in price_props %}
+      {% for p, mp in proposal_rows %}
+      {% set c = (p or mp).component %}
+      {% if p %}
       <li class="cp-pi-row{{ '' if p.ticked else ' is-suspicious' }}" data-proposal="price">
-        <label><input type="checkbox" name="price" value="{{ p.component.id }}" {{ 'checked' if p.ticked }}>
-          <strong>{{ p.component.name }}</strong> <span class="cp-muted">· {{ p.component.group.name }}</span></label>
-        <span>{{ p.base_amount|amount }} {{ p.component.unit }}:
+        <label><input type="checkbox" name="price" value="{{ c.id }}" {{ 'checked' if p.ticked }}>
+          <strong>{{ c.name }}</strong> <span class="cp-muted">· {{ c.group.name }}</span></label>
+        <span>{{ p.base_amount|amount }} {{ c.unit }}:
           {% if p.old_price is not none %}{{ p.old_price|huf }} → {% endif %}<strong>{{ p.new_price|huf }}</strong>
           {% if p.suspicious %}<span class="cp-badge is-warn" title="{{ t('purchases.suspicious_hint') }}">{{ t('purchases.suspicious') }}</span>{% endif %}
-          {% if p.pack_guessed %}<a class="cp-badge is-warn" href="#link-{{ p.component.id }}" title="{{ t('purchases.guessed_hint') }}">{{ t('purchases.guessed') }}</a>{% endif %}</span>
-        <small class="cp-muted">{{ p.article.name }} · {{ p.article.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if p.article.weighed }}{{ ' (' ~ t('purchases.paid_price') ~ ')' if p.article.paid_price }} · {{ t('purchases.pack') }} {{ p.pack_amount|amount }} {{ p.component.unit }} · {{ p.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
+          {% if p.pack_guessed %}<a class="cp-badge is-warn" href="#link-{{ c.id }}" title="{{ t('purchases.guessed_hint') }}">{{ t('purchases.guessed') }}</a>{% endif %}</span>
+        <small class="cp-muted">{{ p.article.name }} · {{ p.article.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if p.article.weighed }}{{ ' (' ~ t('purchases.paid_price') ~ ')' if p.article.paid_price }} · {{ t('purchases.pack') }} {{ p.pack_amount|amount }} {{ c.unit }} · {{ p.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
+      {% else %}
+      {# No new receipt price (the current one is newer, or the same): the receipt line
+         is still shown first, so the chef sees what the árfigyelő matches are FOR. #}
+      <li class="cp-pi-row" data-proposal="match-only">
+        <span><strong>{{ c.name }}</strong> <span class="cp-muted">· {{ c.group.name }}</span></span>
+        {% set lp = current.get(c.id) %}
+        {% if lp %}<span class="cp-pi-current">{{ t('purchases.current_price') }} <strong>{{ lp.base_amount|amount }} {{ c.unit }} = {{ lp.base_price|huf }}</strong></span>{% endif %}
+        <small class="cp-muted">{{ mp.article.name }} · {{ mp.article.last_unit_price|huf }}{{ ' ' ~ t('purchases.per_kg') if mp.article.weighed }}{{ ' (' ~ t('purchases.paid_price') ~ ')' if mp.article.paid_price }} · {{ mp.article.last_purchase_at.strftime('%Y-%m-%d') }}</small>
+      {% endif %}
+      {% if mp %}
+        <div class="cp-pi-match" data-proposal="match">
+          <span>{{ t('purchases.match_found') }}</span>
+          <div class="cp-pi-fields">
+            <select name="match" data-match="{{ c.id }}" aria-label="{{ t('purchases.match_label') | format(c.name) }}">
+              <option value="" selected>{{ t('purchases.match_none') }}</option>
+              {% for o in mp.options %}
+              <option value="{{ c.id }}:{{ o.product_id }}">{{ o.name }} — {{ o.base_amount|amount }} {{ c.unit }} = {{ o.base_price|huf }}{{ '' if o.from_feed else ' ' ~ t('purchases.match_scaled') }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <small class="cp-muted">{{ t('purchases.match_hint') }}</small>
+        </div>
+      {% endif %}
       </li>
       {% endfor %}
     </ul>

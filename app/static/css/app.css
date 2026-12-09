@@ -408,6 +408,8 @@ form.cp-topbar > select[name="year"] { width: auto; }
 .cp-pi-row > small { flex-basis: 100%; }
 .cp-pi-row.is-suspicious { background: #fff7e0; }
 .cp-pi-row label { margin: 0; }
+.cp-pi-match { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: baseline; margin-top: .25rem; }
+.cp-pi-match > small { flex-basis: 100%; }
 .cp-pi-fields { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; flex-basis: 100%; }
 .cp-pi-fields select { flex: 1 1 14rem; min-width: 0; max-width: 100%; margin: 0; }
 .cp-pi-fields input, .cp-pi-fields button { margin: 0; }

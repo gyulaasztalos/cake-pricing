@@ -56,7 +56,9 @@ Rules, from three real receipts (2025-10 → 2026-04) and the szupermarket one:
     (`n DB * unit Ft/DB  amount`); a discount row must follow an article (or a
     MYSPAR KUPON marker, whose 1 Ft and its discount are kept out of the
     articles but counted in the reconciliation); an explicit quantity and the
-    deposit after it must agree;
+    deposit after it must agree. Because the quantity IS printed there, a
+    deposit never splits a line in this layout: a single multipack's deposit
+    ('NATURAQUA 6X1,5L 1 194' + 300 Ft) is just its deposit, not 6 × 199;
   * ANY other row inside the article block — a weight line, a quantity row of
     another unit, a negative amount on an article row — is a layout not yet
     seen: the receipt's prices are NOT imported (they could be a multi-buy total
@@ -119,14 +121,25 @@ def _split_multibuy(
     if not after_article or rest or count < 1:
         return 1
     line = lines[-1]
-    if line.quantity == count:
-        return 0  # its quantity row already said so (szupermarket layout)
     unit, remainder = divmod(line.amount, count)
     if remainder or line.quantity != 1:
         return 1
     line.quantity = count
     line.unit_price = unit
     return 0
+
+
+def _check_deposit(lines: list[ReceiptLine], deposit: Decimal, *, after_article: bool) -> int:
+    """The szupermarket layout prints the quantity, so a deposit never splits a
+    line: one 6-pack's 300 Ft is just its deposit (owner's receipt: a split read
+    'NATURAQUA 6X1,5L 1 194' as 6 × 199). It must still fit the line above — a
+    whole number of bottles per piece bought — or the receipt is unreadable."""
+    bottles, rest = divmod(deposit, DEPOSIT_PER_BOTTLE)
+    if rest or bottles < 1:
+        return 1
+    if not after_article:
+        return 0 if bottles == 1 else 1
+    return 1 if bottles % lines[-1].quantity else 0
 
 
 def parse_text(text: str) -> Receipt:
@@ -152,8 +165,11 @@ def parse_text(text: str) -> Receipt:
         nonlocal deposits, coupons, unknown, last
         if deposit := _DEPOSIT.match(name):
             deposits += amount
-            bottles = int(deposit.group(1) or 1) or 1
-            unknown += _split_multibuy(lines, amount, bottles, after_article=last == "article")
+            if shelf_prices:
+                unknown += _check_deposit(lines, amount, after_article=last == "article")
+            else:
+                bottles = int(deposit.group(1) or 1) or 1
+                unknown += _split_multibuy(lines, amount, bottles, after_article=last == "article")
             last = ""
         elif _COUPON.match(name):
             coupons += amount
