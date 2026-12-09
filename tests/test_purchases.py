@@ -755,3 +755,17 @@ def test_a_hidden_product_can_be_unhidden(clean_db, session, client):
     assert 'data-result="unhidden"' in page
     assert 'data-article="6009177"' in page and 'data-hidden="6009177"' not in page
     assert client.post("/purchases/articles/999999/unhide").status_code == 404
+
+
+def test_a_line_without_a_price_does_not_hide_the_real_one(clean_db, session):
+    """Code review: the "one id at two prices" rule counted a 0 Ft line (no
+    readable price) as a second price, so the real 899 Ft was dropped too."""
+    _import(
+        session,
+        _receipt(
+            SOON,
+            ("0132584", "KÓKUSZOLAJ 500ML", "0", False),
+            ("0132584", "KÓKUSZOLAJ 500ML", "899", False),
+        ),
+    )
+    assert _article(session, "0132584").last_unit_price == Decimal(899)
