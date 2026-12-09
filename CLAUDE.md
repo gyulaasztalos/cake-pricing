@@ -303,7 +303,18 @@ hang.
   would turn a multi-buy total into a unit price. Teach `receipts_spar.py` a new
   row only from a real receipt that shows it; never commit a real receipt (the
   tests render an invented one with WeasyPrint). One upload may mix Lidl JSON
-  and SPAR PDFs (`_parse_file` sniffs the content), all-or-nothing.
+  and SPAR / Auchan PDFs (`_parse_file` sniffs the content), all-or-nothing.
+- **Auchan receipts are app PDFs in the SPAR szupermarket layout** (shelf price,
+  `n db * unit Ft/db` rows, discount rows), parsed by `receipts_auchan.py` with
+  the same refuse-to-guess rule. The shop is recognised by "Auchan" in the
+  header, NEVER by the city or the file name (`Budakalász_…_nyugta.pdf`): every
+  store is one `source = "auchan"`, and the store number (`Üzlet:`) goes into the
+  ticket id so two stores never merge. `fC00 … 1` is a POSITIVE row (a rounded
+  loyalty forint taken back) — the receipts reconcile only that way. Its
+  `VISSZAVALTASI DIJ` deposit is never a multi-buy count (Auchan prints the
+  quantity). Names are cut at 20 characters, so `import_receipts` skips any
+  name seen at two prices on one receipt (two products, one cut name). Receipt
+  PDFs share `receipts.pdf_text` (≤ 2 MB, ≤ 10 pages: Auchan's run to 3).
   The iPhone Shortcut path, `POST /api/purchases/receipts`, is a machine
   endpoint: `RECEIPTS_TOKEN` bearer, its own Authentik-skipping IngressRoute
   rule, ONE PDF as the raw body, commit before the plain-text answer. It must

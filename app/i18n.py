@@ -43,7 +43,7 @@ HU: dict[str, str] = {
     "confirm.delete.title": "Biztosan törli?",
     # purchases (Vásárlások): receipt import → component prices
     "purchases.title": "Vásárlások",
-    "purchases.import": "Nyugták importálása (Lidl, SPAR)",
+    "purchases.import": "Nyugták importálása (Lidl, SPAR, Auchan)",
     "purchases.lidl": "Lidl — a lidl.hu-ról, könyvjelzővel",
     "purchases.spar": "SPAR — a MySPAR alkalmazásból, nyugtánként egy PDF",
     "purchases.spar_share": (
@@ -53,6 +53,11 @@ HU: dict[str, str] = {
     "purchases.spar_hint": (
         "A SPAR blokk a kifizetett árat mutatja (akciós árat is), ezért a nagy "
         "árváltozásokat a mentés előtt érdemes megnézni."
+    ),
+    "purchases.auchan": "Auchan — az Auchan alkalmazásból, nyugtánként egy PDF",
+    "purchases.auchan_share": (
+        "Az Auchan appban nyisd meg a vásárlás nyugtáját, és a PDF-et mentsd a "
+        "Fájlokba (pl. iCloud Drive) vagy küldd el a Parancs-csal, mint a SPAR blokkot."
     ),
     "purchases.step_bookmark": "Egyszer: húzd ezt a gombot a böngésző könyvjelzősávjára:",
     "purchases.bm_name": "Lidl nyugták letöltése",
@@ -65,12 +70,12 @@ HU: dict[str, str] = {
     ),
     "purchases.latest": "legutóbbi importált vásárlás",
     "purchases.step_upload": (
-        "Töltsd fel ide a fájlokat — a Lidl-fájlt és a SPAR PDF-eket akár egyszerre is:"
+        "Töltsd fel ide a fájlokat — a Lidl-fájlt és a SPAR / Auchan PDF-eket akár egyszerre is:"
     ),
     "purchases.upload": "Feltöltés",
     "purchases.bad_file": (
         "Nem sikerült beolvasni: ez nem a Lidl könyvjelzővel letöltött fájl és nem "
-        "MySPAR nyugta (PDF). Semmi nem került importálásra."
+        "MySPAR vagy Auchan nyugta (PDF). Semmi nem került importálásra."
     ),
     "purchases.imported": "%s nyugta beolvasva: %s új termék, %s frissített ár.",
     "purchases.unreconciled": (
@@ -92,10 +97,11 @@ HU: dict[str, str] = {
         "automatikusan. A következő importnál újra megnézzük."
     ),
     "purchases.api_bad_file": (
-        "Nem sikerült beolvasni: ez nem MySPAR nyugta (PDF). Semmi nem került importálásra."
+        "Nem sikerült beolvasni: ez nem MySPAR vagy Auchan nyugta (PDF). Semmi nem "
+        "került importálásra."
     ),
     "purchases.api_too_large": (
-        "A fájl túl nagy egy MySPAR nyugtához (legfeljebb 2 MB). Semmi nem került importálásra."
+        "A fájl túl nagy egy nyugtához (legfeljebb 2 MB). Semmi nem került importálásra."
     ),
     "purchases.api_review": "Az új árakat a Vásárlások oldalon hagyhatod jóvá.",
     "purchases.applied": "%s ár módosítva, %s összetevő átadva az árfigyelőnek.",

@@ -21,16 +21,16 @@ from app.db import get_session
 from app.i18n import t
 from app.models import Component, Group, PurchaseArticle, PurchaseLink
 from app.routers._helpers import bearer_matches, decimal_hu, get_or_404, see_other
-from app.services import price_sync, receipts_lidl, receipts_spar
+from app.services import price_sync, receipts_auchan, receipts_lidl, receipts_spar
 from app.services import purchases as svc
-from app.services.receipts import Receipt, ReceiptFormatError
+from app.services.receipts import MAX_PDF_BYTES, Receipt, ReceiptFormatError, pdf_text
 from app.templating import templates
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # a full multi-year lidl.hu history is ~6 MB
-MAX_UPLOAD_FILES = 500  # a year of SPAR receipts shared one PDF each
+MAX_UPLOAD_FILES = 500  # a year of SPAR / Auchan receipts shared one PDF each
 
 
 FeedData = tuple[dict[str, svc.FeedPack], dict[str, Decimal]]
@@ -128,11 +128,21 @@ def purchases_page(
     )
 
 
+def _parse_pdf(raw: bytes) -> tuple[str, Receipt]:
+    """One receipt PDF → (source, receipt): the shop is read from its text (an
+    Auchan header, else it must be a MySPAR receipt), never from the file name."""
+    text = pdf_text(raw)
+    if receipts_auchan.recognises(text):
+        return receipts_auchan.SOURCE, receipts_auchan.parse_text(text)
+    return receipts_spar.SOURCE, receipts_spar.parse_text(text)
+
+
 def _parse_file(raw: bytes) -> tuple[str, list[Receipt]]:
     """One uploaded file → (source, receipts), told apart by content, not by name
     or type (iOS shares a PDF under whatever name the app gave it)."""
     if raw.startswith(b"%PDF-"):
-        return receipts_spar.SOURCE, [receipts_spar.parse_pdf(raw)]
+        source, receipt = _parse_pdf(raw)
+        return source, [receipt]
     try:
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -146,7 +156,7 @@ def import_file(
     files: list[UploadFile] = File(...),
     session: Session = Depends(get_session),
 ):
-    """Several files at once: lidl.hu exports (JSON) and MySPAR receipts (PDF).
+    """Several files at once: lidl.hu exports (JSON), MySPAR and Auchan receipts (PDF).
     All or nothing — one unreadable file refuses the upload, naming it, so a
     half-imported batch never looks complete.
 
@@ -204,17 +214,18 @@ def _require_receipts_token(authorization: str | None = Header(None)) -> None:
 
 
 def _import_one_pdf(session: Session, raw: bytes) -> PlainTextResponse:
-    """Parse + import one MySPAR PDF and COMMIT, then the text the Shortcut shows.
-    Sync: the árfigyelő download takes seconds, so it runs in the threadpool."""
+    """Parse + import one receipt PDF (MySPAR or Auchan) and COMMIT, then the text
+    the Shortcut shows. Sync: the árfigyelő download takes seconds, so it runs in
+    the threadpool."""
     try:
-        receipt = receipts_spar.parse_pdf(raw)
+        source, receipt = _parse_pdf(raw)
     except ReceiptFormatError as exc:
         logger.info("receipt API refused a PDF: %s", exc)
         return PlainTextResponse(t("purchases.api_bad_file"), status_code=422)
     feed = _feed_catalog()
     result = svc.import_receipts(
         session,
-        receipts_spar.SOURCE,
+        source,
         [receipt],
         feed[0] if feed else None,
         feed[1] if feed else None,
@@ -241,20 +252,21 @@ def _import_one_pdf(session: Session, raw: bytes) -> PlainTextResponse:
     dependencies=[Depends(_require_receipts_token)],
 )
 async def import_receipt_api(request: Request, session: Session = Depends(get_session)):
-    """One MySPAR receipt PDF as the raw request body, from the chef's iOS Shortcut
-    (MySPAR → Megosztás → the Shortcut). Token-gated: the Shortcut has no browser
-    session, so its ingress route skips Authentik ("machines use tokens").
+    """One receipt PDF (MySPAR or Auchan) as the raw request body, from the chef's
+    iOS Shortcut (the shop app's share sheet → the Shortcut). Token-gated: the
+    Shortcut has no browser session, so its ingress route skips Authentik
+    ("machines use tokens").
 
     Answers in plain text the Shortcut shows as-is. Same parser, same bounds
     (MAX_PDF_BYTES, the page limit) and same `import_receipts` as the upload page;
     the price changes still wait for the chef's review on /purchases."""
     declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > receipts_spar.MAX_PDF_BYTES:
+    if declared.isdigit() and int(declared) > MAX_PDF_BYTES:
         return PlainTextResponse(t("purchases.api_too_large"), status_code=413)
     raw = bytearray()
     async for chunk in request.stream():  # bounded even without a Content-Length
         raw += chunk
-        if len(raw) > receipts_spar.MAX_PDF_BYTES:
+        if len(raw) > MAX_PDF_BYTES:
             return PlainTextResponse(t("purchases.api_too_large"), status_code=413)
     return await run_in_threadpool(_import_one_pdf, session, bytes(raw))
 

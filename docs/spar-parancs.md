@@ -62,6 +62,12 @@ A gombok neve iOS-verziótól függően kicsit eltérhet; zárójelben az angol 
 Ha több blokkot akarsz egyszerre átküldeni, azt továbbra is a Vásárlások oldalon
 teheted meg (több PDF feltöltése egyszerre).
 
+### Auchan nyugta
+
+Ugyanez a Parancs az **Auchan** nyugta PDF-jét is beküldi: ha az Auchan appban a
+nyugtát PDF-ként megosztod, a megosztási menüben válaszd ugyanezt a Parancsot. Ha
+az app csak menteni engedi, mentsd a Fájlokba, és töltsd fel a Vásárlások oldalon.
+
 ## Ha valami nem működik
 
 | Amit a Parancs mutat | Mit jelent | Mit tegyél |
@@ -69,7 +75,7 @@ teheted meg (több PDF feltöltése egyszerre).
 | Nem sikerült kapcsolódni / időtúllépés | A telefon nincs az otthoni hálózaton vagy VPN-en | Kapcsolódj, és küldd el újra |
 | `invalid token` | A kulcs hibás vagy hiányzik | Ellenőrizd a 7. lépés fejlécét: `Authorization`, és az értéke `Bearer ` + kulcs (egy szóközzel) |
 | `receipt upload disabled` | A szerveren nincs beállítva a kulcs | Szólj a fejlesztőnek |
-| „ez nem MySPAR nyugta (PDF)” | Nem a MySPAR blokk PDF-je érkezett | A MySPAR appból, a blokknál a **…** → **Megosztás** útvonalon küldd |
-| „A fájl túl nagy” | Nem MySPAR blokk (az kb. 25 KB) | Mint fent |
+| „ez nem MySPAR vagy Auchan nyugta (PDF)” | Nem a MySPAR blokk / Auchan nyugta PDF-je érkezett | A MySPAR appból, a blokknál a **…** → **Megosztás** útvonalon küldd (Auchan: a nyugta PDF-jét) |
+| „A fájl túl nagy” | Nem nyugta (egy blokk kb. 25 KB) | Mint fent |
 | „…olyan sor volt, amit az alkalmazás még nem ismer…” | A blokkon ismeretlen sor van (pl. kupon), ebből nem vett át árat | Mentsd el a PDF-et, és küldd el a fejlesztőnek |
 | „Az árfigyelő most nem elérhető…” | A blokk bekerült, csak az árfigyelő nem válaszolt | Semmi teendő |
