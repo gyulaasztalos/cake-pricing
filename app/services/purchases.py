@@ -133,7 +133,8 @@ def import_receipts(
             result.unreconciled += 1
         prices: dict[str, set[Decimal]] = {}
         for line in receipt.lines:
-            prices.setdefault(line.article_id, set()).add(line.unit_price)
+            if line.unit_price > 0:  # a line with no readable price is not a second price
+                prices.setdefault(line.article_id, set()).add(line.unit_price)
         for line in receipt.lines:
             result.lines += 1
             if line.unit_price <= 0:
