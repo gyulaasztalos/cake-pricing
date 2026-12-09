@@ -52,7 +52,7 @@ def no_network(monkeypatch):
     monkeypatch.setattr(
         router,
         "_feed_catalog",
-        lambda: ({"lidl-0059587": (Decimal(250), "g")}, {"lidl-0059587": Decimal(509)}),
+        lambda: ({"lidl-0059587": (Decimal(250), "g")}, {"lidl-0059587": Decimal(509)}, None),
     )
 
 

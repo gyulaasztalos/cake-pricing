@@ -166,6 +166,7 @@ CREATE TABLE purchase_articles (
     arfigyelo_pack   NUMERIC(12,3),
     arfigyelo_unit   TEXT,
     arfigyelo_price  NUMERIC(12,2),                  -- the feed's price for that pack (0013)
+    arfigyelo_matches JSONB,                         -- name matches in the shop's feed rows (0015)
     ignored          BOOLEAN       NOT NULL DEFAULT false,  -- "nem alapanyag"
     entry_date       TIMESTAMPTZ   NOT NULL DEFAULT now(),
     update_date      TIMESTAMPTZ   NOT NULL DEFAULT now()

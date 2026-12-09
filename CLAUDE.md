@@ -293,7 +293,9 @@ hang.
   szupermarket one (first seen on the chef's 2026-10 receipt) prints a name-only
   row + `n DB * unit Ft/DB  amount`, discounts as `eC00 … -n` rows, `MYSPAR KUPON`
   1 Ft markers and `ÖSSZESEN:` — there the unit price IS the shelf price and the
-  discount goes to `line.discount`, never into the price. The "fizetett ár"
+  discount goes to `line.discount`, never into the price. Because that layout prints the
+  quantity, a deposit never splits a line there (one 6-pack + 300 Ft deposit is
+  NOT 6 × the price / 6); it only has to fit the quantity above it. The "fizetett ár"
   badge is therefore per ARTICLE, not per shop: `purchase_articles.paid_price`
   follows the receipt its latest price came from (`Receipt.paid_prices`, true
   only for the older SPAR layout; 0014 backfilled existing SPAR rows, and the
@@ -321,6 +323,20 @@ hang.
   keep using `receipts_spar.parse_pdf` + `import_receipts` (never a second
   parser) and keep the size bound on the STREAMED body, not only Content-Length.
   Chef instructions: `docs/spar-parancs.md`.
+- **Árfigyelő name matches (SPAR / Auchan have no barcode on the receipt).**
+  The import searches the receipt SHOP's own feed rows by name
+  (`arfigyelo_match.FeedIndex`) and stores up to 6 candidates in
+  `purchase_articles.arfigyelo_matches` (JSONB, 0015) — for that upload's articles
+  and the shop's already-linked ones. The product TYPE must be on the receipt (a
+  category word, or the name's last word strictly): that is what keeps
+  "MASCARPONE" off a mascarpone-flavoured yoghurt. On /purchases each component is
+  ONE block: its receipt line first, then the dropdown (árfigyelő name + the
+  MEDIAN price for its pack — what a handover writes), "egyik sem" by default.
+  A pick hands the component over exactly like an id handover (`_hand_over`:
+  rebase to the feed's pack) and wins over a ticked receipt price; `apply`
+  re-derives the options, so a posted id it did not offer is ignored. Not offered
+  when a linked article already has an exact `arfigyelo_id` (Lidl), nor for a
+  pack in another unit.
 - **Calendar money**: unpaid → final price; partly paid → "paid / final" +
   method(s); fully paid → paid + method(s) (`calendar.money_line`, shared by the
   month view and the .ics description).

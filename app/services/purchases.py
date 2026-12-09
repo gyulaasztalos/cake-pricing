@@ -32,22 +32,23 @@ from __future__ import annotations
 import datetime as dt
 import re
 import unicodedata
-import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from difflib import SequenceMatcher
 from functools import lru_cache
-from io import BytesIO
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
-import openpyxl
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models import Component, ComponentPrice, PurchaseArticle, PurchaseLink
 from app.services import price_sync
 from app.services.receipts import Receipt, to_decimal
+
+if TYPE_CHECKING:  # the matcher imports this module's pack helpers
+    from app.services.arfigyelo_match import FeedIndex
 
 # Unticked by default beyond ±50%. Tighter than the árfigyelő's 3x: on the real
 # history, genuine shelf-price moves were -25%..+7%, while a wrong pack (a
@@ -88,25 +89,9 @@ FeedPack = tuple[Decimal, str] | None
 def arfigyelo_catalog(data: bytes) -> dict[str, FeedPack]:
     """Every Termék azonosító in the árfigyelő XLSX → its pack in g / ml / db
     (columns G Kiszerelés × F Egység: '0,25' + 'kg' → 250 g), None if unreadable."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", category=UserWarning)
-        workbook = openpyxl.load_workbook(BytesIO(data), read_only=True, data_only=True)
-    try:
-        sheet = workbook[workbook.sheetnames[0]]
-        out: dict[str, FeedPack] = {}
-        for row in sheet.iter_rows(min_row=2, max_col=7, values_only=True):
-            if not row or row[0] is None or not str(row[0]).strip():
-                continue
-            unit = str(row[5] or "").strip().lower() if len(row) > 5 else ""
-            amount = to_decimal(str(row[6])) if len(row) > 6 and row[6] is not None else None
-            pack: FeedPack = None
-            if amount is not None and amount > 0 and unit in _TO_BASE:
-                factor, base = _TO_BASE[unit]
-                pack = ((amount * factor).normalize(), base)
-            out.setdefault(str(row[0]).strip(), pack)
-        return out
-    finally:
-        workbook.close()
+    from app.services.arfigyelo_match import FeedIndex  # imports this module
+
+    return FeedIndex.from_xlsx(data).catalog()
 
 
 def arfigyelo_id_for(source: str, external_id: str) -> str:
@@ -120,6 +105,7 @@ def import_receipts(
     receipts: Iterable[Receipt],
     feed: dict[str, FeedPack] | None,
     feed_prices: dict[str, Decimal] | None = None,
+    matcher: FeedIndex | None = None,
 ) -> ImportResult:
     """Upsert one purchase_articles row per article seen. Does NOT commit.
 
@@ -127,6 +113,8 @@ def import_receipts(
     overlapping or repeated export changes nothing. `feed` (árfigyelő id → pack)
     None = the árfigyelő could not be read; the stored árfigyelő data is kept.
     `feed_prices` (árfigyelő id → trusted price) is today's price of each id.
+    `matcher` (today's feed, searchable by name) proposes feed products for the
+    articles the árfigyelő does not publish under their own id.
     """
     result = ImportResult(arfigyelo_checked=feed is not None)
     latest: dict[str, tuple[dt.datetime, str, Decimal, bool, bool]] = {}
@@ -200,7 +188,50 @@ def import_receipts(
             article.arfigyelo_unit = pack[1] if pack else None
             article.arfigyelo_price = (feed_prices or {}).get(candidate) if published else None
     session.flush()
+    if matcher is not None:
+        # This upload's articles, and the shop's LINKED ones: those bought before
+        # name matching existed are offered a feed product without a new receipt.
+        linked = session.scalars(
+            select(PurchaseArticle).where(
+                PurchaseArticle.source == source, PurchaseArticle.links.any()
+            )
+        )
+        searched = {a.id: a for a in session.scalars(
+            select(PurchaseArticle).where(
+                PurchaseArticle.source == source, PurchaseArticle.external_id.in_(list(latest))
+            )
+        )}  # fmt: skip
+        searched.update((a.id, a) for a in linked)
+        for article in searched.values():
+            store_matches(article, matcher, feed_prices or {})
+        session.flush()
     return result
+
+
+def store_matches(
+    article: PurchaseArticle, matcher: FeedIndex, feed_prices: dict[str, Decimal]
+) -> None:
+    """Keep the feed products whose name could be `article` (none when the
+    árfigyelő already publishes it under its own id). `price` is today's trusted
+    median across chains — what a handover writes, so what the chef is shown —
+    None where the rows disagree too much."""
+    if article.arfigyelo_id:
+        article.arfigyelo_matches = None
+        return
+    entries = []
+    for match in matcher.matches(article.name, article.source):
+        product = match.product
+        median = feed_prices.get(product.product_id)
+        entries.append(
+            {
+                "id": product.product_id,
+                "name": product.name,
+                "pack": f"{product.pack:f}" if product.pack is not None else None,
+                "unit": product.unit,
+                "price": f"{median:f}" if median is not None else None,
+            }
+        )
+    article.arfigyelo_matches = entries
 
 
 # --- matching receipt names to components -------------------------------------
@@ -596,6 +627,120 @@ def _id_proposal(
     )
 
 
+@dataclass(frozen=True)
+class MatchOption:
+    """One feed product the chef may pick, already rebased to the component."""
+
+    product_id: str
+    name: str
+    base_amount: Decimal  # the feed's pack, in the component's unit
+    base_price: Decimal
+    from_feed: bool  # base_price is the árfigyelő's own (else the current unit price)
+
+
+@dataclass(frozen=True)
+class MatchProposal:
+    """A receipt-priced component whose article the árfigyelő may list by NAME."""
+
+    component: Component
+    article: PurchaseArticle  # the newest linked article that found products
+    options: list[MatchOption]
+
+
+def _match_options(
+    component: Component,
+    article: PurchaseArticle,
+    open_row: ComponentPrice | None,
+) -> list[MatchOption]:
+    """The article's stored feed matches the component can be rebased to: the
+    same rule as an id handover (`_id_proposal`) — a pack in the component's own
+    unit and a price; anything else would price the wrong amount."""
+    out = []
+    for raw in article.arfigyelo_matches or []:
+        if not isinstance(raw, dict) or not isinstance(raw.get("id"), str):
+            continue
+        pack = to_decimal(str(raw.get("pack") or ""))
+        if pack is None or pack <= 0 or raw.get("unit") != component.unit.lower():
+            continue
+        feed_price = to_decimal(str(raw.get("price") or ""))
+        if feed_price is not None and feed_price > 0:
+            price, from_feed = feed_price, True
+        elif open_row is not None and open_row.base_amount > 0:
+            price, from_feed = open_row.base_price * pack / open_row.base_amount, False
+        else:
+            continue  # no trusted feed price and nothing to scale: refuse, never guess
+        out.append(
+            MatchOption(
+                raw["id"],
+                str(raw.get("name") or raw["id"]),
+                pack,
+                price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                from_feed,
+            )
+        )
+    return out
+
+
+def match_proposals(session: Session) -> list[MatchProposal]:
+    """Linked, receipt-priced components the chef can hand over to the sync by
+    picking one of their article's name matches in the árfigyelő.
+
+    Not offered when a linked article is published under its own id: that is the
+    exact handover (`proposals`), which needs no choosing. Options from several
+    articles are merged, the newest purchase's first, one per product id.
+    """
+    links = list(
+        session.scalars(
+            select(PurchaseLink).options(
+                selectinload(PurchaseLink.article), selectinload(PurchaseLink.component)
+            )
+        )
+    )
+    by_component: dict[int, list[PurchaseLink]] = {}
+    for ln in links:
+        by_component.setdefault(ln.component_id, []).append(ln)
+    open_rows = _open_prices(session, list(by_component))
+    out = []
+    for component_links in by_component.values():
+        component = component_links[0].component
+        if not component.active or component.product_id:
+            continue
+        if any(ln.article.arfigyelo_id for ln in component_links):
+            continue
+        options: dict[str, MatchOption] = {}
+        source: PurchaseArticle | None = None
+        for ln in sorted(component_links, key=lambda ln: ln.article.last_purchase_at, reverse=True):
+            found = _match_options(component, ln.article, open_rows.get(component.id))
+            if found and source is None:
+                source = ln.article
+            for option in found:
+                options.setdefault(option.product_id, option)
+        if source is not None:
+            out.append(MatchProposal(component, source, list(options.values())))
+    out.sort(key=lambda p: (p.component.name.casefold(), p.component.id))
+    return out
+
+
+def _hand_over(
+    session: Session,
+    component: Component,
+    product_id: str,
+    base_amount: Decimal,
+    base_price: Decimal,
+    open_row: ComponentPrice | None,
+) -> None:
+    """Set the Termék azonosító and rebase the price to the feed's pack."""
+    component.product_id = product_id
+    component.price_missing_at = None
+    if open_row is None:
+        row = ComponentPrice(
+            component_id=component.id, base_amount=base_amount, base_price=base_price
+        )
+        session.add(row)
+    else:
+        price_sync.apply_price_change(session, open_row, base_price, base_amount)
+
+
 def _open_prices(session: Session, component_ids: list[int]) -> dict[int, ComponentPrice]:
     rows = session.scalars(
         select(ComponentPrice).where(
@@ -669,11 +814,19 @@ def proposals(session: Session) -> tuple[list[PriceProposal], list[IdProposal]]:
 
 
 def apply(
-    session: Session, price_component_ids: set[int], id_component_ids: set[int]
+    session: Session,
+    price_component_ids: set[int],
+    id_component_ids: set[int],
+    picked: dict[int, str] | None = None,
 ) -> tuple[int, int]:
     """Apply the ticked proposals, RECOMPUTED here (posted prices are never
     trusted). Temporal price change, as the sync and the manual edit do. Does
-    NOT commit. Returns (prices changed, ids set)."""
+    NOT commit. Returns (prices changed, ids set).
+
+    `picked` (component id → product id) is the chef's choice among a
+    component's name matches; an id that is not one of its options is ignored.
+    A component handed over here takes no receipt price in the same step.
+    """
     price_props, id_props = proposals(session)
     changed = set_ids = 0
     handover_rows = _open_prices(session, [p.component.id for p in id_props])
@@ -682,24 +835,38 @@ def apply(
             continue
         if not idp.usable or idp.base_amount is None or idp.base_price is None:
             continue  # no pack in the component's unit: refusing beats a 30x price
-        idp.component.product_id = idp.arfigyelo_id
-        idp.component.price_missing_at = None
-        open_row = handover_rows.get(idp.component.id)
-        if open_row is None:
-            session.add(
-                ComponentPrice(
-                    component_id=idp.component.id,
-                    base_amount=idp.base_amount,
-                    base_price=idp.base_price,
-                )
-            )
-        else:
-            price_sync.apply_price_change(session, open_row, idp.base_price, idp.base_amount)
+        _hand_over(
+            session,
+            idp.component,
+            idp.arfigyelo_id,
+            idp.base_amount,
+            idp.base_price,
+            handover_rows.get(idp.component.id),
+        )
         set_ids += 1
+    if picked:
+        match_props = match_proposals(session)
+        match_rows = _open_prices(session, [p.component.id for p in match_props])
+        for mp in match_props:
+            choice = next(
+                (o for o in mp.options if o.product_id == picked.get(mp.component.id)), None
+            )
+            if choice is None or mp.component.product_id:
+                continue
+            _hand_over(
+                session,
+                mp.component,
+                choice.product_id,
+                choice.base_amount,
+                choice.base_price,
+                match_rows.get(mp.component.id),
+            )
+            set_ids += 1
+        session.flush()
     open_rows = _open_prices(session, [p.component.id for p in price_props])
     for prop in price_props:
-        if prop.component.id not in price_component_ids:
-            continue
+        if prop.component.id not in price_component_ids or prop.component.product_id:
+            continue  # unticked, or just handed over to the sync
         open_row = open_rows.get(prop.component.id)
         if open_row is None:
             session.add(

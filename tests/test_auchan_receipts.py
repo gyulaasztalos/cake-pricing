@@ -215,7 +215,7 @@ def client(monkeypatch):
     from app.main import app
     from app.routers import purchases as router
 
-    monkeypatch.setattr(router, "_feed_catalog", lambda: ({}, {}))
+    monkeypatch.setattr(router, "_feed_catalog", lambda: ({}, {}, None))
     return TestClient(app)
 
 
