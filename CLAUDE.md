@@ -320,8 +320,10 @@ hang.
   The iPhone Shortcut path, `POST /api/purchases/receipts`, is a machine
   endpoint: `RECEIPTS_TOKEN` bearer, its own Authentik-skipping IngressRoute
   rule, ONE PDF as the raw body, commit before the plain-text answer. It must
-  keep using `receipts_spar.parse_pdf` + `import_receipts` (never a second
-  parser) and keep the size bound on the STREAMED body, not only Content-Length.
+  keep going through the router's `_parse_pdf` (the one PDF path the upload page
+  shares: `pdf_text` once, then the Auchan or SPAR parser by content) +
+  `import_receipts` — never a second parser — and keep the size bound on the
+  STREAMED body, not only Content-Length.
   Chef instructions: `docs/spar-parancs.md`.
 - **Árfigyelő name matches (SPAR / Auchan have no barcode on the receipt).**
   The import searches the receipt SHOP's own feed rows by name
