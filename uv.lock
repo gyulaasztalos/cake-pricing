@@ -223,7 +223,7 @@ filecache = [
 
 [[package]]
 name = "cake-pricing"
-version = "1.28.17"
+version = "1.28.18"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
