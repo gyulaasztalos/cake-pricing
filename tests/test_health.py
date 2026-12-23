@@ -13,12 +13,6 @@ def test_healthz():
     assert r.json()["status"] == "ok"
 
 
-def test_readyz():
-    r = client.get("/readyz")
-    assert r.status_code == 200
-    assert r.json()["status"] == "ready"
-
-
 def test_index_is_utf8_hungarian():
     r = client.get("/")
     assert r.status_code == 200

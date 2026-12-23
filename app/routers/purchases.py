@@ -17,6 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
+from starlette.datastructures import FormData
 
 from app.config import settings
 from app.db import get_session
@@ -342,12 +343,17 @@ def _pack(raw: object) -> Decimal | None:
 _MAX_NAME = 200
 
 
+async def _posted_form(request: Request) -> FormData:
+    """The submitted form, for a route whose field names are not fixed. Read here so
+    the route itself stays a plain `def`, off the event loop."""
+    return await request.form()
+
+
 @router.post("/purchases/links")
-async def save_links(request: Request, session: Session = Depends(get_session)):
+def save_links(form: FormData = Depends(_posted_form), session: Session = Depends(get_session)):
     """One row per listed article: component_<id> + pack_<id>, or ignore_<id>, or
     component_<id>=new + newname_/newgroup_/newunit_<id> to create the component.
     Rows left empty are skipped; an unusable row is skipped AND reported."""
-    form = await request.form()
     eligible = {c.id: c for c in svc.eligible_components(session)}
     groups = {g.id for g in session.scalars(select(Group))}
     linked = created = skipped = hidden = 0

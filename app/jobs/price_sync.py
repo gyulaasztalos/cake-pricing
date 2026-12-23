@@ -5,7 +5,7 @@
 Steps, each of which raises on failure so the CronJob (and thus AlertManager)
 sees the failure:
   1. download the árfigyelő XLSX,
-  2. parse product_id -> average Maximum ár,
+  2. parse product_id -> median Maximum ár,
   3. reconcile every component that has a Termék azonosító (temporal price
      changes; mark not-found ones),
   4. commit,

@@ -20,6 +20,10 @@ from app.i18n import t
 from app.services.price_sync import SyncResult
 from app.templating import email_env
 
+# Without one, a mail server that accepts the connection and then goes silent would
+# hang the nightly job (and its open transaction) forever.
+_SMTP_TIMEOUT = 30.0  # seconds
+
 
 class MailerError(Exception):
     """Sending failed."""
@@ -33,11 +37,16 @@ def _send(msg: EmailMessage) -> None:
     try:
         if settings.smtp_security == "tls":
             with smtplib.SMTP_SSL(
-                settings.smtp_host, settings.smtp_port, context=ssl.create_default_context()
+                settings.smtp_host,
+                settings.smtp_port,
+                timeout=_SMTP_TIMEOUT,
+                context=ssl.create_default_context(),
             ) as smtp:
                 _login_and_send(smtp, msg)
         else:
-            with smtplib.SMTP(settings.smtp_host, settings.smtp_port) as smtp:
+            with smtplib.SMTP(
+                settings.smtp_host, settings.smtp_port, timeout=_SMTP_TIMEOUT
+            ) as smtp:
                 if settings.smtp_security == "starttls":
                     smtp.starttls(context=ssl.create_default_context())
                 _login_and_send(smtp, msg)

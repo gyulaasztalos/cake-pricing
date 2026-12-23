@@ -530,6 +530,7 @@ HU: dict[str, str] = {
         "Ezek az összetevők termékazonosítóval rendelkeznek, de a mai árfigyelő "
         "fájlban nem szerepeltek. Ellenőrizd a kódot az összetevőnél."
     ),
+    "errors.cross_site": "Ez a kérés másik weboldalról érkezett, ezért nem hajtottuk végre.",
     # empty states
     "empty.no_results": "Nincs találat.",
 }

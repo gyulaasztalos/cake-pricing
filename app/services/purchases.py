@@ -23,7 +23,7 @@ Rules (owner's decisions, 2026-12-07):
     on ONE receipt is two products under one cut name: that receipt prices
     neither, rather than pick one.
   * Nothing is applied by the upload itself: the chef reviews the proposals and
-    one Save applies the ticked ones. A 3x jump either way is unticked by default.
+    one Save applies the ticked ones. A jump beyond ±50% is unticked by default.
   * No receipt is stored — only one row per article (purchase_articles).
 """
 

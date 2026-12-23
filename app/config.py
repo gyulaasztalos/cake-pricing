@@ -10,8 +10,6 @@ class Settings:
     app_env: str = os.getenv("APP_ENV", "prod")
     # UI language today; architecture is i18n-ready for more later (§5).
     default_locale: str = os.getenv("APP_LOCALE", "hu")
-    # Customer auto-anonymization window in years (§3.7).
-    anonymize_after_years: int = int(os.getenv("ANONYMIZE_AFTER_YEARS", "5"))
     # Amount stepper default step for gram/millilitre units (§ UI, unit-aware step).
     mass_volume_step: int = int(os.getenv("MASS_VOLUME_STEP", "10"))
     # Bearer token for the customer-intake API (§8a). Empty = intake disabled.
@@ -49,7 +47,8 @@ class Settings:
     # Default business profit added ON TOP OF the calculated cost base (materials
     # + Munkadíj + Rezsi) to suggest a price. Advisory only: the chef always types
     # the final price, and actual profit is measured as final_price - cost base.
-    # Per-offer overridable (offers.profit_pct).
+    # Only the initial value of app_settings.default_profit_pct (Beállítások), which
+    # wins from then on. Never stored per offer.
     default_profit_pct: Decimal = Decimal(os.getenv("DEFAULT_PROFIT_PCT", "10"))
 
 
