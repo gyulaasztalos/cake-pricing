@@ -3,7 +3,8 @@
 Skipped automatically when DATABASE_URL is not set (plain CI without Postgres).
 Locally / in the DB-enabled pipeline:
     podman run -d --name cakepg -e POSTGRES_PASSWORD=devpass -e POSTGRES_USER=cake \\
-        -e POSTGRES_DB=cake-pricing -p 55432:5432 postgres:16-bookworm
+        -e POSTGRES_DB=cake-pricing -p 55432:5432 \\\\
+        -e POSTGRES_INITDB_ARGS="--locale=C --encoding=UTF8" postgres:19
     DATABASE_URL=postgresql+psycopg://cake:devpass@localhost:55432/cake-pricing \\
         uv run alembic upgrade head
     DATABASE_URL=... uv run pytest -q

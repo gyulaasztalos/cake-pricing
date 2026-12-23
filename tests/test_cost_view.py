@@ -6,7 +6,6 @@ from __future__ import annotations
 import datetime as dt
 import importlib.util
 import os
-import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -133,18 +132,3 @@ def test_the_view_agrees_with_the_python_mirror(session):
         assert (mirror.line_price, mirror.used_fallback_price) == (price, fallback)
         checked += 1
     assert checked == 27 * 3
-
-
-def test_schema_sql_documents_the_live_view(session):
-    """schema.sql is the annotated DDL: running its view must change nothing."""
-
-    def live() -> str:
-        return session.scalar(text("SELECT pg_get_viewdef('v_offer_line_cost'::regclass)"))
-
-    before = live()
-    schema = (ROOT / "schema.sql").read_text(encoding="utf-8")
-    match = re.search(r"CREATE VIEW v_offer_line_cost AS.*?;\n", schema, re.S)
-    assert match
-    ddl = re.sub(r"--[^\n]*", "", match.group(0)).replace("CREATE VIEW", "CREATE OR REPLACE VIEW")
-    session.execute(text(ddl.replace("::", "\\:\\:")))
-    assert live() == before

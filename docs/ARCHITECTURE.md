@@ -33,9 +33,9 @@ history, so re-opening a two-year-old offer shows the same numbers it always did
 
 ```
 app/
-  main.py            FastAPI factory: no-store middleware, /healthz /readyz
-                     /metrics, router includes, / → /offers redirect.
-  config.py          Settings from env (locale, anonymize window, intake token…).
+  main.py            FastAPI factory: no-store + cross-site-write middleware,
+                     /healthz /readyz /metrics, router includes, / → /offers.
+  config.py          Settings from env (locale, tokens, SMTP…).
   db.py              Engine + SessionLocal + get_session() dependency.
   models.py          ORM mirror of schema.sql.
   i18n.py            Hungarian catalog + t(key) (i18n-ready for more locales).
@@ -44,7 +44,7 @@ app/
     offers.py        Offer list/detail, create/edit form, live HTMX recalc,
                      apply/save recipe, copy→new draft, delete.
     components.py    Component CRUD + price windows.
-    groups.py        Component groups (sections + sort order).
+    groups.py        Component groups: create + rename (Alap/Extra are fixed).
     customers.py     Customer CRUD, history, anonymization.
     recipes.py       Recipes (reusable line sets) — /recipes.
     inventory.py     Stock list, receive deliveries, corrections.
@@ -54,7 +54,8 @@ app/
     documents.py     POST /offers/label.pdf + /offers/production-sheet.pdf.
     intake.py        POST /api/intake/offers — the one external write path.
     purchases.py     Vásárlások: receipt-export upload, links, price review (§10a).
-    _helpers.py      see_other() (commit-before-redirect), get_or_404().
+    _helpers.py      see_other() (commit-before-redirect), get_or_404(),
+                     decimal_hu() / money_hu() (Hungarian numbers).
     calendar.py      /schedule month view + the tokenized .ics feed.
   services/
     pricing.py       Temporal price selection + line-cost math (mirrors views).
@@ -63,6 +64,8 @@ app/
     stats.py         Aggregate read-model + server-rendered SVG bar charts.
     calendar.py      .ics generation + month bucketing (Europe/Budapest).
     price_sync.py    XLSX download/parse + temporal price reconciliation.
+    arfigyelo_match.py  The árfigyelő searchable by product name and shop (§10a).
+    hungarian.py     hu_order() / hu_contains(): accented sorting and search.
     purchases.py     Receipt import, name matching, price proposals (§10a).
     receipts.py      Shop-neutral Receipt / ReceiptLine every receipt parser yields.
     receipts_lidl.py The lidl.hu receipt-export parser (first purchase source).
@@ -76,27 +79,30 @@ app/
   jobs/price_sync.py Daily CronJob entrypoint (python -m app.jobs.price_sync).
   metrics.py         Custom /metrics gauge: last price-sync success (per scrape).
 schema.sql           Annotated DDL: tables, constraints, and the cost/stock views.
-migrations/          Alembic (0001 baseline, 0002 intake, 0003 price sync).
+migrations/          Alembic, 0001 … 0017; schema.sql is their annotated end state.
 tests/               pytest; DB + Playwright browser tests (skip without deps).
 ```
 
 ## 3. Data model
 
-Eleven tables (see [`app/models.py`](../app/models.py) / [`schema.sql`](../schema.sql)).
+Fourteen tables (see [`app/models.py`](../app/models.py) / [`schema.sql`](../schema.sql); a test compares the
+latter with the migrated database, so a migration must update it too).
 Conventions: mutable tables carry `entry_date` + auto-updated `update_date`;
 append-only tables carry `entry_date` only. Money is `Numeric(12,2)` HUF;
 quantities/multipliers `Numeric(12,3)`.
 
 | Table | Role | Notes |
 |-------|------|-------|
-| `groups` | Offer/catalog sections | `sort_order` drives display order |
+| `groups` | Offer/catalog sections | `sort_order` drives display order (a new group goes last); `Alap` and `Extra` are looked up BY NAME (`models.PROTECTED_GROUP_NAMES`), so the UI refuses to rename them |
 | `components` | Priced building blocks | `type ∈ {ingredient, service, stock_item}`; optional `product_id` (Termék azonosító) + `price_missing_at` (sync warning); `allergen`, `sub_ingredients` and `display_name` for the Címke/Gyártmánylap (§9a) |
 | `component_prices` | **Temporal, append-only** price history | half-open `[effective_date, expiration_date)`; a GiST **EXCLUDE** constraint forbids overlapping windows per component |
-| `customers` | People/orgs | `anonymized_at` scrubs identity after the retention window |
+| `customers` | People/orgs | `anonymized_at` is set when the chef anonymizes the customer (a button — nothing does it on its own): name, contact and customer notes are scrubbed. Offer notes stay: they describe the cake, not the person (owner, 2026-12-23) |
 | `offers` | The core entity | see lifecycle below |
 | `offer_components` | Offer line items | `(component_id, amount)` |
 | `recipes` / `recipe_items` | Recipes | reusable line sets to seed offers |
 | `stock_movements` | **Append-only** inventory ledger | `reason ∈ {delivery, order, correction}`; `order` movements carry `offer_id` |
+| `offer_payments` | Payment lines of an offer | method + positive amount; `offers.paid` is their sum |
+| `app_settings` | Singleton (id=1) | default profit %, document templates, sticker size |
 | `price_sync_state` | Singleton (id=1) | `last_success_at` of the daily price-sync job (read by `/metrics`) |
 | `purchase_articles` | Shop articles seen on uploaded receipts | latest shelf price + date only; **no receipt is stored**; `arfigyelo_id/_pack/_unit` when the árfigyelő publishes it (§10a) |
 | `purchase_links` | Article ↔ component, with the pack size | in the component's own unit; `pack_guessed` keeps its prices unticked until confirmed |
@@ -129,7 +135,10 @@ is their Python mirror for live recalc on the not-yet-saved form.
   one `component_prices` row: the window that **covers the offer's `entry_date`**,
   else the **earliest** price as a fallback (so a missing window never silently
   drops the line). `line_price = ROUND(amount / base_amount * base_price, 0)`
-  (whole HUF).
+  (whole HUF). An undated (unpriced external) draft has no rows at all. Both
+  candidates are single index lookups (0017): sorting a component's whole price
+  history per line made Statisztika slower with every daily price change (5.2 s →
+  0.4 s on 40 000 lines × 100 prices).
 - **`v_offer_cost`** — `calculated_price = SUM(line_price)` per offer, plus
   `final_price` (the chef's quote) and `price_delta = final − calculated`.
 - **`v_component_stock`** — `SUM(qty_delta)` per component.
@@ -164,15 +173,18 @@ is the *only* way the outside world writes here. It is deliberately narrow:
 [`app/services/stock.py`](../app/services/stock.py). Current stock is
 `SUM(qty_delta)`. Saving an offer calls `sync_offer_consumption()`, which is
 idempotent: it deletes that offer's existing `order` movements and re-creates one
-negative movement per **stock-item** line. Deleting an offer removes its movements
-via FK cascade. Zero stock is **warning-only** — never blocks a save.
+negative movement per **stock-item** line — or none when the offer is **rejected or
+cancelled** (`stock.NEVER_DELIVERED`): the cake was never handed over, so its boxes
+are back on the shelf, and are taken again if the status is changed back. Migration
+0016 did this for the offers already refused, and a backup import does it for older
+bundles. Deleting an offer removes its movements via FK cascade. Zero stock is **warning-only** — never blocks a save.
 
 The list also values the shelf: each row is `on_hand / base_amount * base_price`
 (whole HUF, via `pricing.price_from_rows`, so it rounds exactly like an offer
 line), floored at **0** for a zero/negative balance so an over-consumed item never
 subtracts. The total sums the rows **currently displayed**, so it follows the
-search and "only low" filters. Prices are fetched once for all items
-(`prices_for`), not per row.
+search and "only low" filters. Balances (`on_hand_for`) and prices (`prices_for`) are
+fetched once for all items, not per row.
 
 ## 7. Statistics (`/stats`)
 
@@ -265,6 +277,10 @@ derived. The overall average is the **mean of each offer's own per-slice price**
 - **`see_other()`** (commit-before-redirect) after every create/edit/delete —
   `get_session()` commits in teardown *after* the response, so a slow host could
   otherwise redirect to a list that reads stale data.
+- **The offers list's year filter narrows finished offers only** (done, rejected,
+  cancelled). An open one always shows, whatever year it was created in: the list
+  defaults to the current year, and in January the orders taken in December used to
+  disappear from it.
 - **Money/format filters** live in `templating.py` (`| huf`, `| amount`, `| date`).
 - This is an **internal app**, so (unlike cake-order) inline `<script>`/`onclick`
   is allowed — there is no strict CSP here.
@@ -343,7 +359,9 @@ app.jobs.price_sync`:
 2. parse **column A** (Termék azonosító — arbitrary text, matched **exactly**;
    mostly digit strings but ~5% chain-prefixed like `aldi-10026`) → **column I**
    ("Maximum ár", Hungarian comma). A product id appears once per store chain, so
-   several rows are **averaged** to whole forint (owner's choice);
+   their **median** is taken, to whole forint; two wildly different rows are not
+   trusted, and a **zero** is not a price (the row is skipped, so a product with
+   nothing else is reported as not found and keeps its price);
 3. for every component with a `product_id` (**exact** string match), if the price
    differs, apply a **temporal price change** (close the open `component_prices`
    row, insert a new one — same mechanism as the manual endpoint); ids not found
@@ -392,6 +410,8 @@ PDF text layer), and further shops plug in as further `source`s.
    real receipts (2021-06 → 2026-12), all of which reconcile. One
    `purchase_articles` row per article keeps the latest **shelf** price; the
    árfigyelő XLSX is fetched to flag articles it publishes (unreachable = not fatal).
+   One pass over the file gives both products and prices, and a good read is kept
+   for 15 minutes, since receipts arrive in bursts.
 3. **Link once.** Unlinked articles are matched to components the receipts may
    price (active ingredients **without** `product_id`) by an accent/brand-blind
    matcher that knows Hungarian compounds put the head noun last and how many
@@ -530,9 +550,11 @@ per page view on a full history, and the pairs it skips were all false matches.
 - **k3s / ArgoCD** (`apps/cake-pricing/install/`): Deployment, Service, Traefik
   IngressRoute **behind Authentik forward-auth** (internal host, no public
   tunnel), plus the price-sync **CronJob** and its SMTP ExternalSecret. `readyz`
-  gates traffic on DB reachability. (No NetworkPolicy — cake-pricing is internal,
+  runs `SELECT 1` and answers 503 without the database, which gates traffic;
+  `healthz` (liveness) deliberately does not ask. (No NetworkPolicy — cake-pricing is internal,
   not a DMZ, so the job reaches the CDN/SMTP freely.)
-- **Postgres**: a shared CloudNativePG cluster with a managed role; creds via
+- **Postgres**: a shared CloudNativePG cluster with a managed role and the **C
+  locale** (CI and the documented dev container match it, see §12); creds via
   External Secrets Operator (1Password). Alembic migrations run on deploy.
 - **CI parity** with cake-order (Postgres service + `alembic upgrade head`), plus
   Playwright Chromium for the browser tests.
@@ -548,10 +570,26 @@ per page view on a full history, and the pairs it skips were all false matches.
 - **Append-only tables** (`component_prices`, `stock_movements`) are never updated
   in place — correct by adding a new row (a new price window, a correction
   movement). The price-sync job uses the SAME temporal mechanism.
-- **Hungarian numbers** — amount/price inputs are `type=text inputmode=decimal`
-  and parsed by `decimal_hu()` in `_helpers.py` (comma + space thousands);
-  display trims trailing zeros via the `amount` filter. Component base
-  amount/price go through `_price_decimal` (422 on garbage/negative).
+- **Hungarian numbers** — amount/price inputs are `type=text inputmode=decimal`,
+  parsed in `_helpers.py`: comma decimals, space or dot thousands. **`money_hu()`**
+  for forints, where `45.000` is forty-five thousand (money has two decimals at
+  most); **`decimal_hu()`** for quantities, where `1.125` is what the form itself
+  printed. Both refuse NaN, Infinity, exponents and anything a column cannot hold.
+  `parseHu(raw, money)` in `offer-form.js` mirrors them and the shared case table in
+  `tests/test_hungarian_numbers.py` runs against both; `parseFloat` read "45 000" as
+  45, which turned a 45 000 Ft offer into 31 Ft when a candle was added.
+- **Accented text in SQL** — production has the C locale: `lower('Á')` is still `Á`
+  and `ORDER BY name` puts Ágnes after Zoltán. Search with `hu_contains()`, sort with
+  `hu_order()` (`services/hungarian.py`, ICU collation `hu-x-icu`); a list sorted in
+  Python takes its order from `purchases.name_positions()`.
+- **Backup import is all-or-nothing** — it replaces the whole database, so
+  `portability._checked_tables` refuses a bundle without every one of
+  `REQUIRED_TABLES` before anything is deleted, any later error rolls back, and the
+  page asks for confirmation. Tables added later are optional (older backups).
+- **Cross-site writes are refused** (`main.refuse_cross_site_writes`): the Authentik
+  session is a cookie, so any other web page could otherwise post a form here. It
+  looks at `Sec-Fetch-Site`, else `Origin`; `/api/` is exempt because it takes a
+  bearer token, never the cookie.
 - **Machines use tokens, humans use Authentik** — the `.ics` feed (and any future
   machine endpoint) is token-gated in the app AND given an Authentik-free
   IngressRoute rule; never expose customer data on such a path without the token.

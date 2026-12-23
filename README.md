@@ -37,7 +37,8 @@ verified customer requests here as draft offers via a narrow intake API.
   the final price instead of eating the margin. An ⚓ marks whichever of the two
   is currently held fixed. The list filters by multi-select status
   (defaulting to the active ones — everything but rejected/done) and multi-select
-  year (defaulting to the current year; none ticked = all years), and is
+  year (defaulting to the current year; none ticked = all years; the year narrows
+  finished offers only, an open one always shows), and is
   ordered by **deadline, nearest first**; a toggle flips it to latest-first (handy
   once the status filter is cleared). Undated offers always sort last.
   Offer lines flag their price confidence: an amber **$** when no price window
@@ -68,9 +69,11 @@ verified customer requests here as draft offers via a narrow intake API.
   "Save as recipe" from an offer excludes the Alap (base-cost) group. Any offer
   can also be **copied** into a new draft (its lines, flavor, and slice count; the
   customer, theme, deadline, and notes reset).
-- **Customers** — history and notes; auto-anonymization after a retention window.
+- **Customers** — history and notes; a customer can be anonymized (never deleted),
+  which keeps their offers in the statistics.
 - **Inventory** — a stock-movement ledger; stock-item lines on an offer consume
-  stock automatically; deliveries/corrections adjust it. Warning-only at zero.
+  stock automatically — a rejected or cancelled offer gives it back;
+  deliveries/corrections adjust it. Warning-only at zero.
   Each line shows its **stock value** (on-hand × current unit price, 0 when the
   balance is zero or negative), with a total under the list.
 - **Statistics** (`/stats`) — **Bevétel** is money actually received (every
@@ -98,10 +101,10 @@ verified customer requests here as draft offers via a narrow intake API.
   exposes a last-success gauge on `/metrics` for staleness alerting.
 - **Intake API** (`/api/intake/offers`) — the single token-authed write path used
   by cake-order to create an external draft offer.
-- **Portability** — full JSON export/import of the database (settings page).
+- **Portability** — full JSON export/import of the database (settings page). An
+  import replaces everything, so it asks first and refuses an incomplete file.
 
-Amounts and prices accept the Hungarian **decimal comma** (`2,5`) in any browser
-locale; edit forms return to the page you came from on Save/Cancel.
+Amounts and prices accept Hungarian notation (`2,5`, `45 000`, `45.000`) in any browser locale; search and sorting know the accented letters; edit forms return to the page you came from on Save/Cancel.
 
 ## Stack
 
@@ -188,7 +191,7 @@ route) — see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 ## Configuration
 
 Env-driven ([`app/config.py`](app/config.py)): `APP_LOCALE`,
-`ANONYMIZE_AFTER_YEARS`, `MASS_VOLUME_STEP`, `INTAKE_TOKEN` (empty disables the
+`MASS_VOLUME_STEP`, `DEFAULT_PROFIT_PCT`, `INTAKE_TOKEN` (empty disables the
 intake API), `CALENDAR_TOKEN` (empty disables the `.ics` feed → 404), `RECEIPTS_TOKEN` (empty disables the
 SPAR / Auchan receipt Shortcut API → 503), the
 `SMTP_*` group + `MAIL_FROM`/`ORDER_INBOX` (price-report e-mail), and
