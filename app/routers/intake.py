@@ -5,9 +5,9 @@ Deliberately narrow: a single token-authed endpoint that creates a customer
 entry_date — the pricing reference date is set when the chef first saves the
 offer. It can read nothing and touch nothing else.
 
-Reachability: cake-order calls the ClusterIP service directly (bypasses the
-Authentik ingress); requests arriving via the ingress hit forward-auth first.
-The bearer token is required either way.
+Reachability: cake-order calls the ClusterIP service on the intake-only port
+(app/serve.py), bypassing the Authentik ingress; requests arriving via the ingress
+hit forward-auth first. The bearer token is required either way.
 """
 
 from __future__ import annotations

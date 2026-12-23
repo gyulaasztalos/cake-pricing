@@ -54,8 +54,7 @@ WORKDIR /app
 COPY --from=builder --chown=$USER_UID:$USER_GID /app /app
 
 USER $USERNAME
-EXPOSE 8000
+EXPOSE 8000 8001
 
-# --host "" binds both 0.0.0.0 and [::] (two sockets). "::" would be IPv6-only:
-# asyncio sets IPV6_V6ONLY, so IPv4 clients would be refused.
-CMD ["uvicorn", "app.main:app", "--host", "", "--port", "8000"]
+# :8000 = the whole app, :8001 = the intake API only (see app/serve.py).
+CMD ["python", "-m", "app.serve"]

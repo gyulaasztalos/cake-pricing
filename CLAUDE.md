@@ -52,6 +52,9 @@ hang.
   `app/services/`; the external write path is
   [`app/routers/intake.py`](app/routers/intake.py) (`POST /api/intake/offers`,
   bearer token) — cake-order calls it to create external draft offers.
+- **Two ports, one process** ([`app/serve.py`](app/serve.py), the image's CMD):
+  `:8000` is the whole app, `:8001` only the intake call. Development still uses
+  `uvicorn app.main:app`.
 - **Daily price sync**: a CronJob runs
   [`app/jobs/price_sync.py`](app/jobs/price_sync.py) (`python -m
   app.jobs.price_sync`) — downloads the árfigyelő XLSX, updates component base
@@ -99,6 +102,12 @@ hang.
 - **Machines use tokens, humans use Authentik**: the `.ics` feed is token-gated in
   the app AND its `/calendar/` IngressRoute rule skips Authentik. Any new
   machine-accessed endpoint carrying customer data must do the same.
+- **The app has no login of its own: inside the cluster a NetworkPolicy guards it**
+  (homelab-charts `charts/cake-pricing/templates/networkpolicy.yaml`). `:8000` is
+  for Traefik and Prometheus pods only, `:8001` for cake-order only. A new
+  in-cluster client needs a rule there — never open `:8000` to it, since that hands
+  over the export and the backup restore. `serve.split_by_port` allows the one exact
+  path and refuses the rest; keep it that way round.
 - **`.venv/bin/…` for tools; `uv lock` after editing deps (incl. after a version
   bump — the lock records the package version).**
 - **Releases are automatic** (`.github/workflows/auto-release.yml`). When a merged
