@@ -25,9 +25,9 @@ from app.models import (
     RecipeItem,
 )
 from app.routers._helpers import (
-    decimal_hu,
     default_profit_pct,
     get_or_404,
+    money_hu,
     parse_lines,
     parse_portions,
     return_to,
@@ -126,7 +126,7 @@ def _parse_payments(methods: list[str], amounts: list[str]) -> list[tuple[str, D
     """
     lines: list[tuple[str, Decimal]] = []
     for method, raw in zip(methods, amounts, strict=False):
-        value = decimal_hu(raw)
+        value = money_hu(raw)
         if value is None or method not in PAYMENT_METHODS:
             continue
         value = value.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
@@ -537,8 +537,7 @@ def _parse_dt(value: str) -> dt.datetime:
 
 
 def _parse_decimal(value: str) -> Decimal | None:
-    # Final price is entered the same way (accept a Hungarian comma + spaces).
-    return decimal_hu(value)
+    return money_hu(value)
 
 
 def _iso_date_or_blank(value: str) -> str:

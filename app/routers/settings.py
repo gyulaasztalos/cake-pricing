@@ -145,9 +145,9 @@ def save_default_profit(
     session: Session = Depends(get_session),
 ):
     """Set the profit % prefilled on NEW offers. Existing offers are untouched —
-    each one stores its own profit_pct, so this only affects the next new offer."""
+    their % is derived from the price they already have (it is never stored)."""
     value = decimal_hu(default_profit_pct)
-    if value is not None:
+    if value is not None and abs(value) < 100_000:  # NUMERIC(7, 2)
         set_default_profit_pct(session, value)
     return see_other(session, "/settings")
 

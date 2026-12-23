@@ -16,7 +16,14 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_session
 from app.models import Component, ComponentPrice, Group
-from app.routers._helpers import decimal_hu, get_or_404, return_to, see_other, see_other_back
+from app.routers._helpers import (
+    decimal_hu,
+    get_or_404,
+    money_hu,
+    return_to,
+    see_other,
+    see_other_back,
+)
 from app.services.pricing import pick_effective, prices_for
 from app.templating import templates
 
@@ -136,13 +143,19 @@ def _sub_ingredients(raw: str) -> str | None:
     return " ".join(raw.split()) or None
 
 
-def _price_decimal(raw: str, *, allow_zero: bool) -> Decimal:
-    """Parse a base amount/price in Hungarian notation (decimal comma accepted).
-    422 on garbage, on a negative, or on a zero base_amount — matching the DB
-    CHECKs (base_amount > 0, base_price >= 0)."""
+def _base_amount(raw: str) -> Decimal:
+    """The posted pack size; 422 unless positive (DB CHECK: base_amount > 0)."""
     value = decimal_hu(raw)
-    if value is None or value < 0 or (value == 0 and not allow_zero):
-        raise HTTPException(status_code=422, detail="invalid amount/price")
+    if value is None or value < Decimal("0.001"):
+        raise HTTPException(status_code=422, detail="invalid amount")
+    return value
+
+
+def _base_price(raw: str) -> Decimal:
+    """The posted pack price; 422 on garbage or a negative (base_price >= 0)."""
+    value = money_hu(raw)
+    if value is None or value < 0:
+        raise HTTPException(status_code=422, detail="invalid price")
     return value
 
 
@@ -157,8 +170,8 @@ def quick_new_create(
     base_price: str = Form(...),
     session: Session = Depends(get_session),
 ):
-    amount_dec = _price_decimal(base_amount, allow_zero=False)
-    price_dec = _price_decimal(base_price, allow_zero=True)
+    amount_dec = _base_amount(base_amount)
+    price_dec = _base_price(base_price)
     comp = Component(
         name=name.strip(), group_id=group_id, unit=unit.strip(), type=type, active=True
     )
@@ -194,8 +207,8 @@ def create_component(
     return_to: str = Form(""),
     session: Session = Depends(get_session),
 ):
-    amount_dec = _price_decimal(base_amount, allow_zero=False)
-    price_dec = _price_decimal(base_price, allow_zero=True)
+    amount_dec = _base_amount(base_amount)
+    price_dec = _base_price(base_price)
     comp = Component(
         name=name.strip(),
         group_id=group_id,
@@ -256,8 +269,8 @@ def change_price(
     session: Session = Depends(get_session),
 ):
     """Temporal price change (§3.4): close the open row, insert a new one sharing the instant."""
-    amount_dec = _price_decimal(base_amount, allow_zero=False)
-    price_dec = _price_decimal(base_price, allow_zero=True)
+    amount_dec = _base_amount(base_amount)
+    price_dec = _base_price(base_price)
     now = dt.datetime.now(dt.UTC)
     open_row = session.scalars(
         select(ComponentPrice)

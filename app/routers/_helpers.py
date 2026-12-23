@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import hmac
-from decimal import Decimal, InvalidOperation
+import re
+from decimal import Decimal
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
@@ -23,22 +24,48 @@ def bearer_matches(authorization: str | None, token: str) -> bool:
     return hmac.compare_digest(got, f"Bearer {token}".encode())
 
 
+# Dot-grouped thousands: "45.000", "1.234.567".
+_DOT_GROUPS = re.compile(r"[+-]?[1-9][0-9]{0,2}(?:\.[0-9]{3})+")
+_PLAIN = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)")
+# Every column is NUMERIC(12, 2) or (12, 3); past this the database raises instead.
+_MAX_NUMBER = Decimal(999_999_999)
+
+
+def _number_hu(raw: str | None, *, money: bool) -> Decimal | None:
+    # str.split() drops every run of Unicode whitespace (regular, non-breaking and
+    # narrow non-breaking space alike).
+    text = "".join((raw or "").split())
+    whole, comma, fraction = text.partition(",")
+    grouped = _DOT_GROUPS.fullmatch(whole) is not None
+    if comma:
+        # With a decimal comma present, a dot can only separate thousands.
+        text = f"{whole.replace('.', '') if grouped else whole}.{fraction}"
+    elif grouped and (money or whole.count(".") > 1):
+        text = whole.replace(".", "")
+    # The strict pattern also keeps out what Decimal() would accept: NaN, Infinity,
+    # 1e30, 1_000.
+    if not _PLAIN.fullmatch(text):
+        return None
+    value = Decimal(text)
+    return value if abs(value) < _MAX_NUMBER else None
+
+
 def decimal_hu(raw: str | None) -> Decimal | None:
-    """Parse a number the chef may type in Hungarian notation — decimal COMMA
-    and space thousands separators, e.g. '2,5' or '45 000,50'. Returns None on
-    blank or garbage. Shared by the offer and recipe forms so the comma works
-    on both the live recalc and the real form submit, regardless of browser
-    locale. str.split() drops every run of Unicode whitespace (regular AND
-    non-breaking space, which the huf display uses for thousands)."""
-    if raw is None:
-        return None
-    cleaned = "".join(raw.split()).replace(",", ".")
-    if not cleaned:
-        return None
-    try:
-        return Decimal(cleaned)
-    except InvalidOperation:
-        return None
+    """Parse a QUANTITY or a percent in Hungarian notation — decimal comma, space
+    or dot thousands: '2,5', '1 000', '1.234,50'. None on blank or garbage.
+
+    A lone '1.125' stays 1.125: amounts have three decimals and are shown with a
+    dot, so what the form printed must read back as the same number.
+
+    `parseHu` in offer-form.js mirrors this and `money_hu`; the two are pinned to
+    each other by tests/test_hungarian_numbers.py."""
+    return _number_hu(raw, money=False)
+
+
+def money_hu(raw: str | None) -> Decimal | None:
+    """Parse a FORINT value. As decimal_hu, but '45.000' is forty-five thousand:
+    money has at most two decimals, so three digits after a dot are thousands."""
+    return _number_hu(raw, money=True)
 
 
 def see_other(session: Session, url: str) -> RedirectResponse:

@@ -8,16 +8,16 @@ only at zero — never blocks.
 from __future__ import annotations
 
 import datetime as dt
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_session
 from app.models import Component, StockMovement
-from app.routers._helpers import see_other
+from app.routers._helpers import decimal_hu, get_or_404, see_other
 from app.services import stock
 from app.services.pricing import price_from_rows, prices_for
 from app.templating import templates
@@ -107,10 +107,10 @@ def receive(
     qty: str = Form(...),
     session: Session = Depends(get_session),
 ):
-    try:
-        amount = Decimal(qty)
-    except InvalidOperation:
-        return see_other(session, "/inventory")
+    get_or_404(session, Component, component_id)
+    amount = decimal_hu(qty)
+    if not amount:  # garbage or zero: say so, never look as if it was booked
+        raise HTTPException(status_code=422, detail="invalid quantity")
     if reason == "correction":
         stock.record_correction(session, component_id, amount)
     else:
