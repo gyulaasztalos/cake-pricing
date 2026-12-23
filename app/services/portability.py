@@ -47,6 +47,7 @@ from app.models import (
     RecipeItem,
     StockMovement,
 )
+from app.services import stock
 
 SCHEMA_VERSION = 1
 
@@ -220,6 +221,9 @@ def _load(
             text("UPDATE purchase_articles SET paid_price = true WHERE source = 'spar'")
         )
         session.flush()
+
+    # A bundle exported before 0016 still has boxes taken by refused offers.
+    stock.return_undelivered(session)
 
     # Settings: restored only when the bundle carries them, so an older backup
     # (before they were exported) leaves the current settings alone.
