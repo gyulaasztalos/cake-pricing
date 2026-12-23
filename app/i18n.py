@@ -209,6 +209,11 @@ HU: dict[str, str] = {
     "groups.title": "Csoportok",
     "groups.new": "Új csoport",
     "groups.name": "Név",
+    "groups.name_protected": (
+        "Ez a csoport nem nevezhető át: az árazás és a statisztika a neve alapján találja meg."
+    ),
+    "groups.name_taken": "Már van ilyen nevű csoport.",
+    "groups.name_empty": "Adj meg egy nevet.",
     "groups.sort_order": "Sorrend",
     # components
     "components.title": "Összetevők",

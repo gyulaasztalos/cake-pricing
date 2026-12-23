@@ -113,10 +113,15 @@ def return_to(request: Request, fallback: str) -> str:
     )
 
 
+def posted_return_to(posted: str, fallback: str) -> str:
+    """The form's posted return_to, re-validated, else fallback. The genuine value
+    is always a relative path (produced by return_to())."""
+    return _safe_path(posted, None) or fallback
+
+
 def see_other_back(session: Session, posted: str, fallback: str) -> RedirectResponse:
-    """Commit + 303 to the form's posted return_to (re-validated), else fallback.
-    The posted value is always a relative path (produced by return_to())."""
-    return see_other(session, _safe_path(posted, None) or fallback)
+    """Commit + 303 to where the form was opened from (see posted_return_to)."""
+    return see_other(session, posted_return_to(posted, fallback))
 
 
 def get_or_404[M: Base](session: Session, model: type[M], pk: int) -> M:

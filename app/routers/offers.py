@@ -6,7 +6,7 @@ import datetime as dt
 import json
 from decimal import ROUND_HALF_UP, Decimal
 
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import extract, func, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -15,6 +15,8 @@ from app.config import settings
 from app.db import get_session
 from app.i18n import t
 from app.models import (
+    BASE_GROUP_NAME,
+    EXTRA_GROUP_NAME,
     PAYMENT_METHODS,
     Component,
     Customer,
@@ -65,16 +67,6 @@ def _auto_status(paid: Decimal | None, final_price: Decimal | None, current: str
     if paid is None or final_price is None:
         return current
     return "done" if paid >= final_price else "deposit"
-
-
-# The base-cost group (Munkadíj, Rezsi) — added fresh to every offer, so it is
-# never saved into a Recept (recipe). Identified by its seeded name (§3.1/§3.2).
-BASE_GROUP_NAME = "Alap"
-
-# Last-minute add-ons (candle, sparkler) asked for at handover. Pricing treats
-# this group specially: adding one RAISES the final price instead of eating the
-# margin, so the chef is never silently paid less for saying yes (§Extra).
-EXTRA_GROUP_NAME = "Extra"
 
 
 def _comps_by_group(session: Session) -> dict[int, list[Component]]:
@@ -347,6 +339,13 @@ def recalc(
     )
 
 
+def _check_offer(session: Session, customer_id: int, status: str) -> None:
+    """A stale form or a hand-made request: refuse it here, not as a database error."""
+    get_or_404(session, Customer, customer_id)
+    if status not in STATUSES:
+        raise HTTPException(status_code=422, detail="unknown status")
+
+
 @router.post("/offers")
 def create_offer(
     customer_id: int = Form(...),
@@ -365,6 +364,7 @@ def create_offer(
     return_to: str = Form(""),
     session: Session = Depends(get_session),
 ):
+    _check_offer(session, customer_id, status)
     final_dec = _parse_decimal(final_price)
     offer = Offer(
         customer_id=customer_id,
@@ -404,6 +404,7 @@ def update_offer(
     session: Session = Depends(get_session),
 ):
     offer = get_or_404(session, Offer, offer_id)
+    _check_offer(session, customer_id, status)
     offer.customer_id = customer_id
     offer.theme = theme.strip() or None
     offer.sponge = sponge.strip() or None

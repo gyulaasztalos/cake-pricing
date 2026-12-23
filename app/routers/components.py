@@ -24,6 +24,7 @@ from app.routers._helpers import (
     see_other,
     see_other_back,
 )
+from app.services import price_sync
 from app.services.hungarian import hu_contains, hu_order
 from app.services.pricing import pick_effective, prices_for
 from app.templating import templates
@@ -272,24 +273,6 @@ def change_price(
     """Temporal price change (§3.4): close the open row, insert a new one sharing the instant."""
     amount_dec = _base_amount(base_amount)
     price_dec = _base_price(base_price)
-    now = dt.datetime.now(dt.UTC)
-    open_row = session.scalars(
-        select(ComponentPrice)
-        .where(
-            ComponentPrice.component_id == component_id,
-            ComponentPrice.expiration_date.is_(None),
-        )
-        .order_by(ComponentPrice.effective_date.desc())
-    ).first()
-    if open_row is not None:
-        open_row.expiration_date = now
-        session.flush()  # apply expiration before inserting to satisfy the EXCLUDE constraint
-    session.add(
-        ComponentPrice(
-            component_id=component_id,
-            base_amount=amount_dec,
-            base_price=price_dec,
-            effective_date=now,
-        )
-    )
+    get_or_404(session, Component, component_id)
+    price_sync.set_price(session, component_id, amount_dec, price_dec)
     return see_other(session, "/components")

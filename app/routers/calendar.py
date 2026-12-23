@@ -68,7 +68,7 @@ def _parse_month(ym: str) -> tuple[int, int]:
     try:
         year_str, month_str = ym.split("-", 1)
         year, month = int(year_str), int(month_str)
-        if 1 <= month <= 12 and 1970 <= year <= 9999:
+        if 1 <= month <= 12 and 1970 <= year < 9999:  # the page also needs the next month
             return year, month
     except ValueError:
         pass

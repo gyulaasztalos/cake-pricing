@@ -187,7 +187,7 @@ def apply_price_change(
 ) -> None:
     """Temporal price change (§3.4): close the open row and insert a new one at
     the same instant, carrying the existing base_amount (unless a new one is
-    given) and moving the price. Mirrors the manual change_price endpoint."""
+    given) and moving the price."""
     now = dt.datetime.now(dt.UTC)
     # The open row's effective_date came from the DB's now() (transaction time);
     # a small clock skew between the DB and this process could otherwise leave
@@ -202,6 +202,25 @@ def apply_price_change(
             base_amount=open_row.base_amount if base_amount is None else base_amount,
             base_price=new_price,
             effective_date=now,
+        )
+    )
+
+
+def set_price(
+    session: Session, component_id: int, base_amount: Decimal, base_price: Decimal
+) -> None:
+    """The chef's own price change: the same step as the sync's, or the first price
+    of a component that has none open."""
+    open_row = _current_open_price(session, component_id)
+    if open_row is not None:
+        apply_price_change(session, open_row, base_price, base_amount)
+        return
+    session.add(
+        ComponentPrice(
+            component_id=component_id,
+            base_amount=base_amount,
+            base_price=base_price,
+            effective_date=dt.datetime.now(dt.UTC),
         )
     )
 

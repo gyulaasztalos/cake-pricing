@@ -5,7 +5,9 @@
 <form method="post" action="{{ '/groups' if not group else '/groups/' ~ group.id }}">
   <input type="hidden" name="return_to" value="{{ return_to | default('/groups') }}">
   <label>{{ t('groups.name') }}
-    <input name="name" value="{{ group.name if group else '' }}" required autofocus>
+    <input name="name" value="{{ name }}" required autofocus {{ 'readonly' if protected }}{{ ' aria-invalid=true' if error }}>
+    {% if error %}<small role="alert">⚠ {{ error }}</small>
+    {% elif protected %}<small class="cp-muted">{{ t('groups.name_protected') }}</small>{% endif %}
   </label>
   <div class="cp-form-actions">
     <a role="button" class="secondary" href="{{ return_to | default('/groups') }}">{{ t('action.cancel') }}</a>
