@@ -25,14 +25,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
-import warnings
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from functools import lru_cache
-from io import BytesIO
 
-import openpyxl
-
+from app.services import price_sync
 from app.services.purchases import _TO_BASE, NAME_LIMITS, FeedPack, pack_from_name
 from app.services.receipts import to_decimal
 
@@ -123,6 +121,20 @@ class FeedMatch:
     score: float
 
 
+def read_feed(data: bytes) -> tuple[FeedIndex, dict[str, price_sync.FeedPrice]]:
+    """The products AND their prices from one pass over the file: opening and
+    walking ~25k rows takes seconds, so an import must not do it twice."""
+    cells: list[tuple[object, object]] = []
+
+    def rows() -> Iterator[price_sync.FeedRow]:
+        for row in price_sync.feed_rows(data):
+            cells.append(price_sync.id_and_price(row))
+            yield row
+
+    index = FeedIndex.from_rows(rows())
+    return index, price_sync.median_prices(cells)
+
+
 class FeedIndex:
     """Every product of today's árfigyelő, searchable by shop + type word."""
 
@@ -139,32 +151,29 @@ class FeedIndex:
 
     @classmethod
     def from_xlsx(cls, data: bytes) -> FeedIndex:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", category=UserWarning)
-            workbook = openpyxl.load_workbook(BytesIO(data), read_only=True, data_only=True)
-        try:
-            sheet = workbook[workbook.sheetnames[0]]
-            first: dict[str, FeedProduct] = {}
-            chains: dict[str, set[str]] = {}
-            for row in sheet.iter_rows(min_row=2, max_col=_COL_PACK + 1, values_only=True):
-                if not row or row[_COL_ID] is None or not str(row[_COL_ID]).strip():
-                    continue
-                pid = str(row[_COL_ID]).strip()
-                chain = _cell(row, _COL_CHAIN)
-                if chain:
-                    chains.setdefault(pid, set()).add(chain.casefold())
-                if pid in first:
-                    continue
-                unit = _cell(row, _COL_UNIT).lower()
-                amount = to_decimal(_cell(row, _COL_PACK)) if _cell(row, _COL_PACK) else None
-                pack = base = None
-                if amount is not None and amount > 0 and unit in _TO_BASE:
-                    factor, base = _TO_BASE[unit]
-                    pack = (amount * factor).normalize()
-                name = " ".join(_cell(row, _COL_NAME).split())
-                first[pid] = FeedProduct(pid, name, _cell(row, _COL_CATEGORY), pack, base)
-        finally:
-            workbook.close()
+        return cls.from_rows(price_sync.feed_rows(data))
+
+    @classmethod
+    def from_rows(cls, rows: Iterable[price_sync.FeedRow]) -> FeedIndex:
+        first: dict[str, FeedProduct] = {}
+        chains: dict[str, set[str]] = {}
+        for row in rows:
+            if not row or row[_COL_ID] is None or not str(row[_COL_ID]).strip():
+                continue
+            pid = str(row[_COL_ID]).strip()
+            chain = _cell(row, _COL_CHAIN)
+            if chain:
+                chains.setdefault(pid, set()).add(chain.casefold())
+            if pid in first:
+                continue
+            unit = _cell(row, _COL_UNIT).lower()
+            amount = to_decimal(_cell(row, _COL_PACK)) if _cell(row, _COL_PACK) else None
+            pack = base = None
+            if amount is not None and amount > 0 and unit in _TO_BASE:
+                factor, base = _TO_BASE[unit]
+                pack = (amount * factor).normalize()
+            name = " ".join(_cell(row, _COL_NAME).split())
+            first[pid] = FeedProduct(pid, name, _cell(row, _COL_CATEGORY), pack, base)
         return cls(
             {pid: replace(p, chains=frozenset(chains.get(pid, ()))) for pid, p in first.items()}
         )

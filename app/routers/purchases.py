@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
+import time
 import urllib.parse
 from decimal import Decimal
 from pathlib import Path
@@ -43,21 +45,34 @@ MAX_UPLOAD_FILES = 500  # a year of SPAR / Auchan receipts shared one PDF each
 FeedData = tuple[dict[str, svc.FeedPack], dict[str, Decimal], arfigyelo_match.FeedIndex | None]
 
 
+# Receipts arrive in bursts (the Shortcut sends them one by one), and the file takes
+# seconds to download and read, so the last good read is kept for a while. Short,
+# because the file is republished during the day. The lock makes parallel uploads
+# wait for one read instead of each holding the parsed file in memory (256 Mi pod).
+_FEED_TTL = 15 * 60.0  # seconds
+_feed_lock = threading.Lock()
+_feed_cached: tuple[float, FeedData] | None = None
+
+
 def _feed_catalog() -> FeedData | None:
     """Today's árfigyelő: ids → packs, ids → trusted prices (the same median the
     daily sync writes) and the products searchable by name, or None when it
     cannot be read. Never fatal: the import still works, it just cannot tell
-    which articles the sync covers."""
-    try:
-        data = price_sync.fetch_xlsx(settings.price_sync_url)
-        prices = {
-            pid: feed.value for pid, feed in price_sync.parse_prices(data).items() if feed.reliable
-        }
-        index = arfigyelo_match.FeedIndex.from_xlsx(data)
-        return index.catalog(), prices, index
-    except Exception:
-        logger.warning("purchase import: árfigyelő not reachable", exc_info=True)
-        return None
+    which articles the sync covers. A failure is not kept: the next upload retries."""
+    global _feed_cached
+    with _feed_lock:
+        if _feed_cached and time.monotonic() - _feed_cached[0] < _FEED_TTL:
+            return _feed_cached[1]
+        _feed_cached = None  # free the old one before reading the new
+        try:
+            data = price_sync.fetch_xlsx(settings.price_sync_url)
+            index, feed = arfigyelo_match.read_feed(data)
+        except Exception:
+            logger.warning("purchase import: árfigyelő not reachable", exc_info=True)
+            return None
+        prices = {pid: price.value for pid, price in feed.items() if price.reliable}
+        _feed_cached = (time.monotonic(), (index.catalog(), prices, index))
+        return _feed_cached[1]
 
 
 _BOOKMARKLET_SRC = Path(__file__).resolve().parent.parent / "static" / "js" / "lidl-export.js"

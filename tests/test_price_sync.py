@@ -205,3 +205,37 @@ def test_an_untrusted_feed_keeps_the_last_good_price(clean_db, session):
     ]
     session.refresh(comp)
     assert comp.price_missing_at is None  # it WAS found; it is just not trustworthy
+
+
+def test_a_zero_price_is_not_a_price():
+    """A chain publishing 0 Ft used to set a component's price to 0 (trusted, when it
+    was the only row) or to halve it (the midpoint of 0 and 500)."""
+    row = lambda pid, price: [pid, *["x"] * 7, price]  # noqa: E731
+    prices = price_sync.parse_prices(
+        _xlsx(
+            [
+                row("csak-nulla", "0,0000"),
+                row("fele-nulla", "0"),
+                row("fele-nulla", "500,0000"),
+                row("fillér", "0,3000"),  # rounds to 0 Ft
+                row("jó", "499,0000"),
+            ]
+        )
+    )
+    assert "csak-nulla" not in prices  # reported as missing, the old price stays
+    assert (prices["fele-nulla"].value, prices["fele-nulla"].samples) == (Decimal(500), 1)
+    assert "fillér" not in prices
+    assert prices["jó"].value == Decimal(499)
+
+
+@pytestmark_db
+def test_a_zero_in_the_feed_leaves_the_component_price_alone(clean_db, session):
+    from app.models import ComponentPrice
+
+    comp = _component(session, "Cukor", "z1", "331")
+    data = _xlsx([["z1", *["x"] * 7, "0,0000"]])
+    result = price_sync.run_sync(session, price_sync.parse_prices(data))
+    session.commit()
+    assert not result.changes and result.missing == ["Cukor"]
+    rows = session.query(ComponentPrice).filter_by(component_id=comp.id).all()
+    assert [r.base_price for r in rows] == [Decimal(331)]
