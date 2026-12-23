@@ -23,7 +23,7 @@ Rules (owner's decisions, 2026-12-07):
     on ONE receipt is two products under one cut name: that receipt prices
     neither, rather than pick one.
   * Nothing is applied by the upload itself: the chef reviews the proposals and
-    one Save applies the ticked ones. A 3x jump either way is unticked by default.
+    one Save applies the ticked ones. A jump beyond ±50% is unticked by default.
   * No receipt is stored — only one row per article (purchase_articles).
 """
 
@@ -45,6 +45,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models import Component, ComponentPrice, PurchaseArticle, PurchaseLink
 from app.services import price_sync
+from app.services.hungarian import hu_order
 from app.services.receipts import Receipt, to_decimal
 
 if TYPE_CHECKING:  # the matcher imports this module's pack helpers
@@ -397,6 +398,18 @@ def current_prices(session: Session, component_ids: list[int]) -> dict[int, Comp
     return _open_prices(session, component_ids)
 
 
+def name_positions(session: Session, components: Iterable[Component]) -> dict[int, int]:
+    """component id → its place in alphabetical order. Asked from the database, so
+    a list assembled in Python has the same (Hungarian) order as a queried one."""
+    ids = {c.id for c in components}
+    ordered = session.scalars(
+        select(Component.id)
+        .where(Component.id.in_(ids))
+        .order_by(hu_order(Component.name), Component.id)
+    )
+    return {component_id: place for place, component_id in enumerate(ordered)}
+
+
 def eligible_components(session: Session) -> list[Component]:
     """Components receipts may price: active ingredients the árfigyelő does not own."""
     return list(
@@ -407,7 +420,7 @@ def eligible_components(session: Session) -> list[Component]:
                 Component.type == "ingredient",
                 Component.product_id.is_(None),
             )
-            .order_by(Component.name, Component.id)
+            .order_by(hu_order(Component.name), Component.id)
         )
     )
 
@@ -718,7 +731,8 @@ def match_proposals(session: Session) -> list[MatchProposal]:
                 options.setdefault(option.product_id, option)
         if source is not None:
             out.append(MatchProposal(component, source, list(options.values())))
-    out.sort(key=lambda p: (p.component.name.casefold(), p.component.id))
+    position = name_positions(session, [p.component for p in out])
+    out.sort(key=lambda p: position[p.component.id])
     return out
 
 
@@ -809,8 +823,9 @@ def proposals(session: Session) -> tuple[list[PriceProposal], list[IdProposal]]:
                 suspicious=suspicious,
             )
         )
-    prices.sort(key=lambda p: (p.component.name.casefold(), p.component.id))
-    ids.sort(key=lambda p: (p.component.name.casefold(), p.component.id))
+    position = name_positions(session, [p.component for p in prices] + [p.component for p in ids])
+    prices.sort(key=lambda p: position[p.component.id])
+    ids.sort(key=lambda p: position[p.component.id])
     return prices, ids
 
 

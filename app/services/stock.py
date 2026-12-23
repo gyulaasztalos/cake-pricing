@@ -4,7 +4,8 @@ Current stock = SUM(qty_delta) per component (mirrors v_component_stock).
 Order consumption is a negative movement carrying the offer_id; deliveries and
 corrections carry no offer. When an offer's stock-item lines change (edit) or the
 offer is deleted, movements tied to that offer are reversed — for delete the DB
-FK cascade removes them; for edit we resync explicitly (§3.7).
+FK cascade removes them; for edit we resync explicitly (§3.7). A rejected or
+cancelled offer has none: its boxes were never used.
 Warning-only at zero — never blocks (enforced here / in the UI, not the DB).
 """
 
@@ -16,9 +17,12 @@ from decimal import Decimal
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models import Component, OfferComponent, StockMovement
+from app.models import Component, Offer, OfferComponent, StockMovement
 
 ZERO = Decimal("0")
+
+# The cake was never handed over, so its boxes are still on the shelf.
+NEVER_DELIVERED = ("rejected", "cancelled")
 
 
 def on_hand(session: Session, component_id: int) -> Decimal:
@@ -59,7 +63,7 @@ def record_correction(session: Session, component_id: int, delta: Decimal) -> St
 
 
 def sync_offer_consumption(session: Session, offer_id: int) -> None:
-    """Rebuild the 'order' movements for an offer from its current stock-item lines.
+    """Rebuild the 'order' movements for an offer from its status and stock-item lines.
 
     Idempotent: deletes this offer's existing order-movements and re-creates one
     negative movement per stock-item line. Called after creating/editing an offer
@@ -74,7 +78,12 @@ def sync_offer_consumption(session: Session, offer_id: int) -> None:
     rows = session.execute(
         select(OfferComponent.component_id, OfferComponent.amount)
         .join(Component, Component.id == OfferComponent.component_id)
-        .where(OfferComponent.offer_id == offer_id, Component.type == "stock_item")
+        .join(Offer, Offer.id == OfferComponent.offer_id)
+        .where(
+            OfferComponent.offer_id == offer_id,
+            Component.type == "stock_item",
+            Offer.status.not_in(NEVER_DELIVERED),
+        )
     ).all()
     for component_id, amount in rows:
         session.add(
@@ -85,3 +94,14 @@ def sync_offer_consumption(session: Session, offer_id: int) -> None:
                 offer_id=offer_id,
             )
         )
+
+
+def return_undelivered(session: Session) -> None:
+    """Drop the 'order' movements of every rejected / cancelled offer: a backup from
+    before 0016 still carries them (the migration did the same to the live data)."""
+    refused = select(Offer.id).where(Offer.status.in_(NEVER_DELIVERED))
+    session.execute(
+        delete(StockMovement).where(
+            StockMovement.reason == "order", StockMovement.offer_id.in_(refused)
+        )
+    )

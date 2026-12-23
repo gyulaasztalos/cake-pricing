@@ -12,7 +12,11 @@
 <article>
   <header><strong>{{ t('settings.import') }}</strong></header>
   <p class="cp-muted">{{ t('settings.import_hint') }}</p>
-  <form method="post" action="/settings/import" enctype="multipart/form-data">
+  {% if import_error %}<p role="alert"><span class="cp-badge is-warn">⚠</span> {{ import_error }}</p>{% endif %}
+  {% if imported %}<p role="status">✓ {{ t('settings.import_done') }}</p>{% endif %}
+  {# A restore REPLACES everything, so it always asks first. #}
+  <form method="post" action="/settings/import" enctype="multipart/form-data"
+        data-confirm="{{ t('settings.import_confirm') }}" onsubmit="return confirm(this.dataset.confirm)">
     <input type="file" name="file" accept="application/json,.json" required>
     <button type="submit">{{ m.icon('upload') }} {{ t('settings.import') }}</button>
   </form>

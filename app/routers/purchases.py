@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
+import time
 import urllib.parse
 from decimal import Decimal
 from pathlib import Path
@@ -15,6 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
+from starlette.datastructures import FormData
 
 from app.config import settings
 from app.db import get_session
@@ -29,6 +32,7 @@ from app.services import (
     receipts_spar,
 )
 from app.services import purchases as svc
+from app.services.hungarian import hu_order
 from app.services.receipts import MAX_PDF_BYTES, Receipt, ReceiptFormatError, pdf_text
 from app.templating import templates
 
@@ -42,21 +46,34 @@ MAX_UPLOAD_FILES = 500  # a year of SPAR / Auchan receipts shared one PDF each
 FeedData = tuple[dict[str, svc.FeedPack], dict[str, Decimal], arfigyelo_match.FeedIndex | None]
 
 
+# Receipts arrive in bursts (the Shortcut sends them one by one), and the file takes
+# seconds to download and read, so the last good read is kept for a while. Short,
+# because the file is republished during the day. The lock makes parallel uploads
+# wait for one read instead of each holding the parsed file in memory (256 Mi pod).
+_FEED_TTL = 15 * 60.0  # seconds
+_feed_lock = threading.Lock()
+_feed_cached: tuple[float, FeedData] | None = None
+
+
 def _feed_catalog() -> FeedData | None:
     """Today's árfigyelő: ids → packs, ids → trusted prices (the same median the
     daily sync writes) and the products searchable by name, or None when it
     cannot be read. Never fatal: the import still works, it just cannot tell
-    which articles the sync covers."""
-    try:
-        data = price_sync.fetch_xlsx(settings.price_sync_url)
-        prices = {
-            pid: feed.value for pid, feed in price_sync.parse_prices(data).items() if feed.reliable
-        }
-        index = arfigyelo_match.FeedIndex.from_xlsx(data)
-        return index.catalog(), prices, index
-    except Exception:
-        logger.warning("purchase import: árfigyelő not reachable", exc_info=True)
-        return None
+    which articles the sync covers. A failure is not kept: the next upload retries."""
+    global _feed_cached
+    with _feed_lock:
+        if _feed_cached and time.monotonic() - _feed_cached[0] < _FEED_TTL:
+            return _feed_cached[1]
+        _feed_cached = None  # free the old one before reading the new
+        try:
+            data = price_sync.fetch_xlsx(settings.price_sync_url)
+            index, feed = arfigyelo_match.read_feed(data)
+        except Exception:
+            logger.warning("purchase import: árfigyelő not reachable", exc_info=True)
+            return None
+        prices = {pid: price.value for pid, price in feed.items() if price.reliable}
+        _feed_cached = (time.monotonic(), (index.catalog(), prices, index))
+        return _feed_cached[1]
 
 
 _BOOKMARKLET_SRC = Path(__file__).resolve().parent.parent / "static" / "js" / "lidl-export.js"
@@ -76,14 +93,17 @@ ProposalRow = tuple[svc.PriceProposal | None, svc.MatchProposal | None]
 
 
 def _proposal_rows(
-    price_props: list[svc.PriceProposal], match_props: list[svc.MatchProposal]
+    session: Session,
+    price_props: list[svc.PriceProposal],
+    match_props: list[svc.MatchProposal],
 ) -> list[ProposalRow]:
     by_component = {mp.component.id: mp for mp in match_props}
     rows: list[tuple[Component, ProposalRow]] = [
         (p.component, (p, by_component.pop(p.component.id, None))) for p in price_props
     ]
     rows += [(mp.component, (None, mp)) for mp in by_component.values()]
-    rows.sort(key=lambda r: (r[0].name.casefold(), r[0].id))
+    position = svc.name_positions(session, [component for component, _ in rows])
+    rows.sort(key=lambda r: position[r[0].id])
     return [row for _, row in rows]
 
 
@@ -95,7 +115,7 @@ def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> di
             select(PurchaseLink)
             .options(selectinload(PurchaseLink.article), selectinload(PurchaseLink.component))
             .join(PurchaseLink.component)
-            .order_by(Component.name, PurchaseLink.id)
+            .order_by(hu_order(Component.name), PurchaseLink.id)
         )
     )
     # Per shop: the day to export (Lidl) or share (SPAR) receipts from next time.
@@ -113,14 +133,16 @@ def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> di
         "id_props": id_props,
         # One block per component: its receipt price proposal (if any) first, then
         # its árfigyelő name matches (if any) under it, sorted by component name.
-        "proposal_rows": _proposal_rows(price_props, svc.match_proposals(session)),
+        "proposal_rows": _proposal_rows(session, price_props, svc.match_proposals(session)),
         "suggestions": (
             svc.search_articles(session, q)
             if q.strip()
             else svc.link_suggestions(session, svc.WEAK_MATCH if weak else svc.STRONG_MATCH)
         ),
         "q": q.strip(),
-        "groups": list(session.scalars(select(Group).order_by(Group.sort_order, Group.name))),
+        "groups": list(
+            session.scalars(select(Group).order_by(Group.sort_order, hu_order(Group.name)))
+        ),
         "units": svc.UNITS,
         "new_defaults": svc.new_component_defaults,
         "components": components,  # one shared copy (a <template>)
@@ -133,7 +155,7 @@ def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> di
             session.scalars(
                 select(PurchaseArticle)
                 .where(PurchaseArticle.ignored.is_(True))
-                .order_by(PurchaseArticle.name, PurchaseArticle.id)
+                .order_by(hu_order(PurchaseArticle.name), PurchaseArticle.id)
             )
         ),
         "current_all": svc.current_prices(session, [ln.component_id for ln in links]),
@@ -321,12 +343,17 @@ def _pack(raw: object) -> Decimal | None:
 _MAX_NAME = 200
 
 
+async def _posted_form(request: Request) -> FormData:
+    """The submitted form, for a route whose field names are not fixed. Read here so
+    the route itself stays a plain `def`, off the event loop."""
+    return await request.form()
+
+
 @router.post("/purchases/links")
-async def save_links(request: Request, session: Session = Depends(get_session)):
+def save_links(form: FormData = Depends(_posted_form), session: Session = Depends(get_session)):
     """One row per listed article: component_<id> + pack_<id>, or ignore_<id>, or
     component_<id>=new + newname_/newgroup_/newunit_<id> to create the component.
     Rows left empty are skipped; an unusable row is skipped AND reported."""
-    form = await request.form()
     eligible = {c.id: c for c in svc.eligible_components(session)}
     groups = {g.id for g in session.scalars(select(Group))}
     linked = created = skipped = hidden = 0

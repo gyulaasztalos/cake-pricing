@@ -406,3 +406,73 @@ def test_matches_show_under_the_receipt_line_without_a_new_price(clean_db, sessi
     assert 'name="price"' not in block
     assert block.index("MIZO TEJFÖL 20% 330G") < block.index(f'data-match="{tejfol.id}"')
     assert session.query(ComponentPrice).filter_by(component_id=tejfol.id).count() == 1
+
+
+# --- one download, one read per upload --------------------------------------------
+
+
+@pytest.fixture
+def feed_calls(monkeypatch):
+    """The import's view of the feed, with the download and the XLSX reads counted."""
+    from app.routers import purchases as router
+    from app.services import price_sync
+
+    calls = {"download": 0, "read": 0, "fail": False}
+    load = openpyxl.load_workbook
+
+    def fetch(_url):
+        calls["download"] += 1
+        if calls["fail"]:
+            raise OSError("no network")
+        return _xlsx()
+
+    def counted(*args, **kwargs):
+        calls["read"] += 1
+        return load(*args, **kwargs)
+
+    monkeypatch.setattr(router, "_feed_cached", None)
+    monkeypatch.setattr(price_sync, "fetch_xlsx", fetch)
+    monkeypatch.setattr(openpyxl, "load_workbook", counted)
+    return calls
+
+
+def test_the_feed_is_read_once_and_kept_for_the_next_upload(feed_calls):
+    """It was parsed twice per upload (~2 s each), and again for every receipt."""
+    from app.routers import purchases as router
+    from app.services import price_sync
+
+    first = router._feed_catalog()
+    assert (feed_calls["download"], feed_calls["read"]) == (1, 1)
+    assert router._feed_catalog() is first
+    assert feed_calls["download"] == 1
+
+    # The single pass reads exactly what the two separate parsers read.
+    packs, prices, index = first
+    separate = FeedIndex.from_xlsx(_xlsx())
+    assert index.products == separate.products and packs == separate.catalog()
+    expected = {k: v.value for k, v in price_sync.parse_prices(_xlsx()).items() if v.reliable}
+    assert prices == expected and prices
+
+
+def test_the_kept_feed_expires_and_a_failure_is_not_kept(feed_calls, monkeypatch):
+    from app.routers import purchases as router
+
+    feed_calls["fail"] = True
+    assert router._feed_catalog() is None
+    feed_calls["fail"] = False
+    assert router._feed_catalog() is not None  # retried at once
+    assert feed_calls["download"] == 2
+
+    monkeypatch.setattr(router, "_FEED_TTL", -1.0)
+    assert router._feed_catalog() is not None
+    assert feed_calls["download"] == 3
+
+
+def test_parallel_uploads_share_one_download(feed_calls):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.routers import purchases as router
+
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(lambda _: router._feed_catalog(), range(4)))
+    assert feed_calls["download"] == 1 and all(r is results[0] for r in results)

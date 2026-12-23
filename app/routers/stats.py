@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
@@ -13,15 +15,20 @@ from app.templating import templates
 router = APIRouter()
 
 
+def _number(raw: str, highest: int) -> int | None:
+    """1..highest, or None (= not chosen) for anything else in the address."""
+    text = raw.strip()
+    value = int(text) if re.fullmatch(r"[0-9]{1,4}", text) else 0
+    return value if 1 <= value <= highest else None
+
+
 @router.get("/stats", response_class=HTMLResponse)
 def stats_page(
     request: Request, year: str = "", month: str = "", session: Session = Depends(get_session)
 ):
-    yr = int(year) if year.strip().isdigit() else None
-    # A month only means something inside a chosen year, and only 1–12.
-    mo = int(month) if yr is not None and month.strip().isdigit() else None
-    if mo is not None and not 1 <= mo <= 12:
-        mo = None
+    yr = _number(year, 9999)
+    # A month only means something inside a chosen year.
+    mo = _number(month, 12) if yr is not None else None
     data = stats_svc.collect(session, yr, mo)
 
     # Chart view models: revenue per bucket, and offers-per-bucket with the "won"

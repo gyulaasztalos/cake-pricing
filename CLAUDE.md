@@ -18,7 +18,8 @@ annotated DDL: [`schema.sql`](schema.sql). Spec lives in a **private**
 uv sync
 # DB is required for most of the app and its tests:
 podman run -d --name cakepricingpg -e POSTGRES_PASSWORD=devpass -e POSTGRES_USER=cake \
-  -e POSTGRES_DB=cake-pricing -p 55434:5432 postgres:18
+  -e POSTGRES_DB=cake-pricing -e POSTGRES_INITDB_ARGS="--locale=C --encoding=UTF8" \
+  -p 55434:5432 postgres:19   # C locale, like production (accents!)
 export DATABASE_URL="postgresql+psycopg://cake:devpass@localhost:55434/cake-pricing"
 uv run alembic upgrade head
 
@@ -74,8 +75,27 @@ hang.
   A price change (manual or the sync job) closes the open window (`expiration_date
   = now`) and inserts a new one — see `change_price` / `price_sync.apply_price_change`.
 - **Hungarian numbers**: amount/price inputs are `type=text inputmode=decimal`,
-  parsed by `decimal_hu()` in `_helpers.py` (comma + spaces); the `amount` filter
-  trims trailing zeros for display.
+  parsed in `_helpers.py` (comma decimals, space or dot thousands): **`money_hu()`
+  for forints** (`45.000` = 45 000), **`decimal_hu()` for quantities and %**
+  (`1.125` stays 1.125, as the form prints it). In `offer-form.js` always
+  `parseHu(raw, money)`, never `parseFloat` ("45 000" → 45: it once rewrote a 45 000
+  Ft offer to 31 Ft). One case table pins both sides
+  (`tests/test_hungarian_numbers.py`). The `amount` filter trims trailing zeros.
+- **Accented names: `hu_order()` to sort, `hu_contains()` to search**
+  (`services/hungarian.py`). Production's database has the **C locale**, where plain
+  `lower()` / `ORDER BY name` get "Á" wrong. Run the tests on a C-locale Postgres
+  (the container above, CI): on any other one these bugs do not show.
+- **`schema.sql` must match the migrations** — columns, constraint and index names,
+  views (`tests/test_schema_sql.py`). Before replacing a view, start from the newest
+  migration that defines it, not from memory.
+- **A backup import replaces everything**: keep `REQUIRED_TABLES` checked BEFORE the
+  first delete (`portability.py`). A new table goes into `_ORDER` but not into
+  `REQUIRED_TABLES`, or older backups stop restoring.
+- **Writes from other sites are refused** in `main.py` (`Sec-Fetch-Site` / `Origin`),
+  except under `/api/`, whose endpoints must therefore authenticate by token, never
+  by the Authentik session.
+- **Database work never in an `async def` route** (it blocks every other request);
+  read a dynamic form in an async dependency, like `purchases._posted_form`.
 - **Machines use tokens, humans use Authentik**: the `.ics` feed is token-gated in
   the app AND its `/calendar/` IngressRoute rule skips Authentik. Any new
   machine-accessed endpoint carrying customer data must do the same.
@@ -144,6 +164,9 @@ hang.
   `position: static` on mobile, where no anchor is safe — flowing inline is the
   only thing that cannot escape. Both directions are pinned by
   `test_filter_dropdown_panels_stay_on_screen`.
+- **The year filter never hides an open offer** — it narrows done / rejected /
+  cancelled only (`DEFAULT_STATUS_FILTER` is the "open" set). Owner's rule: in
+  January the December orders still to be baked had vanished.
 - **The offers list sorts by `due_date`, not creation** — ascending (nearest
   deadline first) by default, reversed by the `desc` checkbox. `nullslast()` is
   applied in BOTH directions on purpose so undated offers never head the list;
@@ -158,12 +181,17 @@ hang.
   so the FINAL PRICE rises by the add-on plus its margin — the chef is never paid
   less for saying yes. Every other group keeps the "last edited wins" rule. The
   server marks the group with `data-pricing-extra` (name in
-  `offers.EXTRA_GROUP_NAME`) so `offer-form.js` never hardcodes it; the listeners
+  `models.EXTRA_GROUP_NAME`; `Alap` and `Extra` cannot be renamed in the UI) so `offer-form.js` never hardcodes it; the listeners
   are capture-phase and include `click`, because the stepper and delete buttons
   write `.value` programmatically and fire no `input` event.
 - **`tests/conftest._reset_db` must mirror the seeded groups** (baseline + any
   migration that adds one, e.g. 0007's `Extra`) or tests cannot find a group the
   app depends on.
+- **Rejected and cancelled offers hold no stock** (`stock.NEVER_DELIVERED`): their
+  boxes go back on save, and are taken again if the status changes back. Every other
+  status, drafts included, keeps consuming.
+- **Offer notes are never anonymized**: by the owner's rule they describe the cake,
+  not the person.
 - **Lemondás (cancelled) is won-then-undelivered**, not rejected. It counts as WON
   (and so must stay in `SENT_OUT`, or win_rate exceeds 100%) and brings revenue — but its
   revenue is `paid` ONLY, never the quoted price, since the cake was never made. It
@@ -199,7 +227,8 @@ hang.
   one bad row used to move the price to 1213 Ft. The file is also republished
   intra-day, so a sync can land on a bad snapshot that is gone an hour later. With
   only two rows the median cannot arbitrate, so those are marked unreliable and
-  the last known-good price is KEPT and reported rather than overwritten.
+  the last known-good price is KEPT and reported rather than overwritten. A zero is
+  not a price: such a row is skipped.
 - **A recalc response built from an older form is discarded, never swapped in.**
   The server redraws `#sections` from the form as it was when the request left, so
   swapping a stale response wipes whatever the chef added meanwhile. Every edit

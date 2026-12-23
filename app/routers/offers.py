@@ -6,7 +6,7 @@ import datetime as dt
 import json
 from decimal import ROUND_HALF_UP, Decimal
 
-from fastapi import APIRouter, Depends, Form, Query, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import extract, func, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -15,6 +15,8 @@ from app.config import settings
 from app.db import get_session
 from app.i18n import t
 from app.models import (
+    BASE_GROUP_NAME,
+    EXTRA_GROUP_NAME,
     PAYMENT_METHODS,
     Component,
     Customer,
@@ -25,9 +27,9 @@ from app.models import (
     RecipeItem,
 )
 from app.routers._helpers import (
-    decimal_hu,
     default_profit_pct,
     get_or_404,
+    money_hu,
     parse_lines,
     parse_portions,
     return_to,
@@ -36,13 +38,14 @@ from app.routers._helpers import (
 )
 from app.services import offers as offer_svc
 from app.services.calendar import local_today
+from app.services.hungarian import hu_contains, hu_order
 from app.templating import templates
 
 router = APIRouter()
 
 STATUSES = ["draft", "sent", "accepted", "deposit", "rejected", "done", "cancelled"]
 # Default status filter on the offers list: the "active" statuses — everything
-# except the terminal rejected/done (owner's choice). Applied until the chef
+# except the terminal rejected/done/cancelled (owner's choice). Applied until the chef
 # touches the filter (see `f` marker in list_offers).
 DEFAULT_STATUS_FILTER = ["draft", "sent", "accepted", "deposit"]
 
@@ -66,20 +69,10 @@ def _auto_status(paid: Decimal | None, final_price: Decimal | None, current: str
     return "done" if paid >= final_price else "deposit"
 
 
-# The base-cost group (Munkadíj, Rezsi) — added fresh to every offer, so it is
-# never saved into a Recept (recipe). Identified by its seeded name (§3.1/§3.2).
-BASE_GROUP_NAME = "Alap"
-
-# Last-minute add-ons (candle, sparkler) asked for at handover. Pricing treats
-# this group specially: adding one RAISES the final price instead of eating the
-# margin, so the chef is never silently paid less for saying yes (§Extra).
-EXTRA_GROUP_NAME = "Extra"
-
-
 def _comps_by_group(session: Session) -> dict[int, list[Component]]:
     grouped: dict[int, list[Component]] = {}
     for c in session.scalars(
-        select(Component).where(Component.active.is_(True)).order_by(Component.name)
+        select(Component).where(Component.active.is_(True)).order_by(hu_order(Component.name))
     ):
         grouped.setdefault(c.group_id, []).append(c)
     return grouped
@@ -126,7 +119,7 @@ def _parse_payments(methods: list[str], amounts: list[str]) -> list[tuple[str, D
     """
     lines: list[tuple[str, Decimal]] = []
     for method, raw in zip(methods, amounts, strict=False):
-        value = decimal_hu(raw)
+        value = money_hu(raw)
         if value is None or method not in PAYMENT_METHODS:
             continue
         value = value.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
@@ -200,17 +193,22 @@ def list_offers(
         .order_by(due_order.nullslast(), Offer.id.desc())
     )
     if q.strip():
-        like = f"%{q.strip().lower()}%"
         stmt = stmt.join(Customer).where(
-            func.lower(func.coalesce(Offer.theme, "")).like(like)
-            | func.lower(func.coalesce(Offer.flavor, "")).like(like)
-            | func.lower(func.coalesce(Offer.sponge, "")).like(like)
-            | func.lower(Customer.name).like(like)
+            or_(
+                *(
+                    hu_contains(column, q)
+                    for column in (Offer.theme, Offer.flavor, Offer.sponge, Customer.name)
+                )
+            )
         )
     if selected_status:
         stmt = stmt.where(Offer.status.in_(selected_status))
     if selected_years:
-        stmt = stmt.where(created_year.in_(selected_years))
+        # The year narrows FINISHED orders only. An open one is work to do: it must
+        # not vanish on 2 January because it was taken in December.
+        stmt = stmt.where(
+            or_(Offer.status.in_(DEFAULT_STATUS_FILTER), created_year.in_(selected_years))
+        )
     offers = list(session.scalars(stmt))
     ctx = {
         "offers": offers,
@@ -248,7 +246,7 @@ def _default_offer_lines(session: Session) -> list[tuple[int, Decimal]]:
     ids = session.scalars(
         select(Component.id)
         .where(Component.type == "service", Component.active.is_(True))
-        .order_by(Component.name)
+        .order_by(hu_order(Component.name))
     )
     return [(cid, Decimal("1")) for cid in ids]
 
@@ -262,10 +260,10 @@ def _form_context(session: Session, offer: Offer | None, pairs, as_of) -> dict:
         session.scalars(
             select(Customer)
             .where(or_(Customer.anonymized_at.is_(None), Customer.id == current))
-            .order_by(Customer.name)
+            .order_by(hu_order(Customer.name))
         )
     )
-    recipes = list(session.scalars(select(Recipe).order_by(Recipe.name)))
+    recipes = list(session.scalars(select(Recipe).order_by(hu_order(Recipe.name))))
     ctx = _sections_ctx(session, group_vms, total)
     ctx.update(
         {
@@ -341,6 +339,13 @@ def recalc(
     )
 
 
+def _check_offer(session: Session, customer_id: int, status: str) -> None:
+    """A stale form or a hand-made request: refuse it here, not as a database error."""
+    get_or_404(session, Customer, customer_id)
+    if status not in STATUSES:
+        raise HTTPException(status_code=422, detail="unknown status")
+
+
 @router.post("/offers")
 def create_offer(
     customer_id: int = Form(...),
@@ -359,6 +364,7 @@ def create_offer(
     return_to: str = Form(""),
     session: Session = Depends(get_session),
 ):
+    _check_offer(session, customer_id, status)
     final_dec = _parse_decimal(final_price)
     offer = Offer(
         customer_id=customer_id,
@@ -398,6 +404,7 @@ def update_offer(
     session: Session = Depends(get_session),
 ):
     offer = get_or_404(session, Offer, offer_id)
+    _check_offer(session, customer_id, status)
     offer.customer_id = customer_id
     offer.theme = theme.strip() or None
     offer.sponge = sponge.strip() or None
@@ -537,8 +544,7 @@ def _parse_dt(value: str) -> dt.datetime:
 
 
 def _parse_decimal(value: str) -> Decimal | None:
-    # Final price is entered the same way (accept a Hungarian comma + spaces).
-    return decimal_hu(value)
+    return money_hu(value)
 
 
 def _iso_date_or_blank(value: str) -> str:

@@ -11,12 +11,21 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_session
 from app.models import Component, ComponentPrice, Group
-from app.routers._helpers import decimal_hu, get_or_404, return_to, see_other, see_other_back
+from app.routers._helpers import (
+    decimal_hu,
+    get_or_404,
+    money_hu,
+    return_to,
+    see_other,
+    see_other_back,
+)
+from app.services import price_sync
+from app.services.hungarian import hu_contains, hu_order
 from app.services.pricing import pick_effective, prices_for
 from app.templating import templates
 
@@ -24,7 +33,7 @@ router = APIRouter()
 
 
 def _groups(session: Session) -> list[Group]:
-    return list(session.scalars(select(Group).order_by(Group.sort_order, Group.name)))
+    return list(session.scalars(select(Group).order_by(Group.sort_order, hu_order(Group.name))))
 
 
 @router.get("/components", response_class=HTMLResponse)
@@ -42,12 +51,12 @@ def list_components(
     gids = [g.id for g in groups if str(g.id) in submitted]
     stmt = select(Component).options(selectinload(Component.group))
     if q.strip():
-        stmt = stmt.where(func.lower(Component.name).like(f"%{q.strip().lower()}%"))
+        stmt = stmt.where(hu_contains(Component.name, q))
     if gids:
         stmt = stmt.where(Component.group_id.in_(gids))
     if only_active:
         stmt = stmt.where(Component.active.is_(True))
-    stmt = stmt.order_by(Component.name)
+    stmt = stmt.order_by(hu_order(Component.name))
     components = list(session.scalars(stmt))
     now = dt.datetime.now(dt.UTC)
     # One query for all prices, then pick the current row per component (no N+1).
@@ -136,13 +145,19 @@ def _sub_ingredients(raw: str) -> str | None:
     return " ".join(raw.split()) or None
 
 
-def _price_decimal(raw: str, *, allow_zero: bool) -> Decimal:
-    """Parse a base amount/price in Hungarian notation (decimal comma accepted).
-    422 on garbage, on a negative, or on a zero base_amount — matching the DB
-    CHECKs (base_amount > 0, base_price >= 0)."""
+def _base_amount(raw: str) -> Decimal:
+    """The posted pack size; 422 unless positive (DB CHECK: base_amount > 0)."""
     value = decimal_hu(raw)
-    if value is None or value < 0 or (value == 0 and not allow_zero):
-        raise HTTPException(status_code=422, detail="invalid amount/price")
+    if value is None or value < Decimal("0.001"):
+        raise HTTPException(status_code=422, detail="invalid amount")
+    return value
+
+
+def _base_price(raw: str) -> Decimal:
+    """The posted pack price; 422 on garbage or a negative (base_price >= 0)."""
+    value = money_hu(raw)
+    if value is None or value < 0:
+        raise HTTPException(status_code=422, detail="invalid price")
     return value
 
 
@@ -157,8 +172,8 @@ def quick_new_create(
     base_price: str = Form(...),
     session: Session = Depends(get_session),
 ):
-    amount_dec = _price_decimal(base_amount, allow_zero=False)
-    price_dec = _price_decimal(base_price, allow_zero=True)
+    amount_dec = _base_amount(base_amount)
+    price_dec = _base_price(base_price)
     comp = Component(
         name=name.strip(), group_id=group_id, unit=unit.strip(), type=type, active=True
     )
@@ -194,8 +209,8 @@ def create_component(
     return_to: str = Form(""),
     session: Session = Depends(get_session),
 ):
-    amount_dec = _price_decimal(base_amount, allow_zero=False)
-    price_dec = _price_decimal(base_price, allow_zero=True)
+    amount_dec = _base_amount(base_amount)
+    price_dec = _base_price(base_price)
     comp = Component(
         name=name.strip(),
         group_id=group_id,
@@ -256,26 +271,8 @@ def change_price(
     session: Session = Depends(get_session),
 ):
     """Temporal price change (§3.4): close the open row, insert a new one sharing the instant."""
-    amount_dec = _price_decimal(base_amount, allow_zero=False)
-    price_dec = _price_decimal(base_price, allow_zero=True)
-    now = dt.datetime.now(dt.UTC)
-    open_row = session.scalars(
-        select(ComponentPrice)
-        .where(
-            ComponentPrice.component_id == component_id,
-            ComponentPrice.expiration_date.is_(None),
-        )
-        .order_by(ComponentPrice.effective_date.desc())
-    ).first()
-    if open_row is not None:
-        open_row.expiration_date = now
-        session.flush()  # apply expiration before inserting to satisfy the EXCLUDE constraint
-    session.add(
-        ComponentPrice(
-            component_id=component_id,
-            base_amount=amount_dec,
-            base_price=price_dec,
-            effective_date=now,
-        )
-    )
+    amount_dec = _base_amount(base_amount)
+    price_dec = _base_price(base_price)
+    get_or_404(session, Component, component_id)
+    price_sync.set_price(session, component_id, amount_dec, price_dec)
     return see_other(session, "/components")

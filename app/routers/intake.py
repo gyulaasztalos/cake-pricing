@@ -17,13 +17,14 @@ import logging
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func, null, select
+from sqlalchemy import null, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db import get_session
 from app.models import Customer, Offer
 from app.routers._helpers import bearer_matches
+from app.services.hungarian import hu_lower
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -58,7 +59,7 @@ def _find_or_create_customer(session: Session, payload: IntakeOffer) -> Customer
     "_" in an e-mail acts as a LIKE wildcard.
     """
     email = payload.email.lower()
-    contact_lower = func.lower(func.coalesce(Customer.contact, ""))
+    contact_lower = hu_lower(Customer.contact)
     existing = session.scalars(
         select(Customer)
         .where(

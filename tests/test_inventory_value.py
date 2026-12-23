@@ -103,3 +103,30 @@ def test_page_renders_values_and_total(clean_db, seed_component):
     html = client.get("/inventory").text
     assert "3\xa0000\xa0Ft" in html  # the row value
     assert "Összesen" in html  # the total row
+
+
+def test_the_list_needs_the_same_queries_for_any_number_of_items(clean_db, seed_component):
+    """On-hand used to be summed with one query per stock item."""
+    from sqlalchemy import event
+
+    from app.db import engine
+
+    executed: list[str] = []
+
+    def record(_conn, _cursor, statement, *_rest):
+        executed.append(statement)
+
+    def queries() -> int:
+        executed.clear()
+        assert client.get("/inventory").status_code == 200
+        return len(executed)
+
+    seed_component("Doboz 1", "Doboz", "db", "stock_item", "1", "300")
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        one = queries()
+        for i in range(2, 7):
+            seed_component(f"Doboz {i}", "Doboz", "db", "stock_item", "1", "300")
+        assert queries() == one
+    finally:
+        event.remove(engine, "before_cursor_execute", record)

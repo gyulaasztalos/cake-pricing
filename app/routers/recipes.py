@@ -15,6 +15,7 @@ from app.db import get_session
 from app.i18n import t
 from app.models import Component, Recipe, RecipeItem
 from app.routers._helpers import decimal_hu, get_or_404, return_to, see_other, see_other_back
+from app.services.hungarian import hu_contains, hu_order
 from app.templating import templates as tmpl
 
 router = APIRouter()
@@ -23,9 +24,9 @@ router = APIRouter()
 @router.get("/recipes", response_class=HTMLResponse)
 def list_recipes(request: Request, q: str = "", session: Session = Depends(get_session)):
     stmt = select(Recipe)
-    if q:
-        stmt = stmt.where(func.lower(Recipe.name).like(f"%{q.lower()}%"))
-    stmt = stmt.order_by(Recipe.name)
+    if q.strip():
+        stmt = stmt.where(hu_contains(Recipe.name, q))
+    stmt = stmt.order_by(hu_order(Recipe.name))
     recipes = list(session.scalars(stmt))
     counts: dict[int, int] = dict(
         session.execute(
@@ -61,7 +62,7 @@ def edit_recipe_form(recipe_id: int, request: Request, session: Session = Depend
     recipe = _load_recipe(session, recipe_id)
     components = list(
         session.scalars(
-            select(Component).where(Component.active.is_(True)).order_by(Component.name)
+            select(Component).where(Component.active.is_(True)).order_by(hu_order(Component.name))
         )
     )
     return tmpl.TemplateResponse(

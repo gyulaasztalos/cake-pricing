@@ -32,9 +32,9 @@
 <span class="cp-filter__count" id="cp-filter-count-{{ name }}"{% if oob %} hx-swap-oob="true"{% endif %}>{{ selected|length if selected else '' }}</span>
 {%- endmacro %}
 
-{% macro multiselect(name, label, options, selected, badge_prefix="") %}
+{% macro multiselect(name, label, options, selected, badge_prefix="", hint="") %}
 <details class="cp-filter" data-filter="{{ name }}">
-  <summary>{{ label }} {{ filter_count(name, selected) }}</summary>
+  <summary{% if hint %} title="{{ hint }}"{% endif %}>{{ label }} {{ filter_count(name, selected) }}</summary>
   <div class="cp-filter__menu">
     {% for value, text in options %}
     <label><input type="checkbox" name="{{ name }}" value="{{ value }}" {{ 'checked' if (value|string) in (selected|map('string')|list) }}>

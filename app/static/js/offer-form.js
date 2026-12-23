@@ -15,9 +15,9 @@
     const input = line.querySelector("input[name=amount]");
     const unit = (line.querySelector(".cp-unit")?.textContent || "").trim();
     const step = (window.cpMassUnits || []).includes(unit) ? (window.cpUnitStep || 10) : 1;
-    // Tolerate a decimal comma in the current value before stepping.
-    const cur = parseFloat(String(input.value || "0").replace(",", ".")) || 0;
-    input.value = Math.max(0, cur + dir * step);
+    const cur = parseHu(input.value, false) || 0;
+    // Three decimals, as stored (and no 1.2999999999999998 from float steps).
+    input.value = Math.max(0, Math.round((cur + dir * step) * 1000) / 1000);
     window.cpRecalc();
   };
 
@@ -122,8 +122,8 @@
     // pure string compare would think the value changed on every recalc and
     // loop forever restoring the user's value. Only restore when the number the
     // user has actually differs (they typed more during a slow request).
-    const un = parseFloat(String(c.value).replace(",", "."));
-    const sn = parseFloat(String(el.value).replace(",", "."));
+    const un = parseHu(c.value, false);
+    const sn = parseHu(el.value, false);
     const sameNumber = Number.isFinite(un) && Number.isFinite(sn) && un === sn;
     if (!sameNumber && el.value !== c.value) {
       el.value = c.value;
@@ -142,7 +142,7 @@
     line.className = "cp-line";
     line.dataset.group = groupId;
     let opts = '<option value="">—</option><option value="__new__">[Új összetevő…]</option>';
-    comps.forEach(c => { opts += '<option value="' + c.id + '" data-unit="' + c.unit + '">' + escapeHtml(c.name) + "</option>"; });
+    comps.forEach(c => { opts += '<option value="' + c.id + '" data-unit="' + escapeHtml(c.unit) + '">' + escapeHtml(c.name) + "</option>"; });
     line.innerHTML =
       '<select name="component_id" required onchange="cpLineChanged(this)">' + opts + "</select>" +
       '<input class="cp-amount" type="text" inputmode="decimal" name="amount" value="1" onchange="cpRecalc()" onkeyup="cpDebouncedRecalc()">' +
@@ -230,6 +230,26 @@
     return grouped + NBSP + "Ft";
   }
 
+  // The one number parser of this form: Hungarian notation — decimal comma, space
+  // or dot thousands. Mirrors decimal_hu (money=false) and money_hu (money=true) in
+  // app/routers/_helpers.py: "45.000" is 45 000 as money but 45 as a quantity,
+  // which has three decimals. NaN when it is not a number. Never use parseFloat on
+  // a field: it reads "45 000" as 45. Parity: tests/test_hungarian_numbers.py.
+  function parseHu(raw, money) {
+    let text = String(raw).replace(/\s/g, "");
+    const comma = text.indexOf(",");
+    const whole = comma < 0 ? text : text.slice(0, comma);
+    const grouped = /^[+-]?[1-9][0-9]{0,2}(\.[0-9]{3})+$/.test(whole);
+    if (comma >= 0) {
+      text = (grouped ? whole.replace(/\./g, "") : whole) + "." + text.slice(comma + 1);
+    } else if (grouped && (money || whole.split(".").length > 2)) {
+      text = whole.replace(/\./g, "");
+    }
+    if (!/^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)$/.test(text)) return NaN;
+    const value = Number(text);
+    return Math.abs(value) < 999999999 ? value : NaN;
+  }
+
   (function livePerPortion() {
     const out = document.getElementById("per-portion");
     const price = document.getElementById("final-price");
@@ -239,8 +259,7 @@
     // Exposed so the profit⇄price binding can refresh it after it writes the
     // price programmatically (assigning .value fires no `input` event).
     window.cpUpdatePerPortion = function () {
-      // Tolerate a decimal comma, as the server does (decimal_hu).
-      const p = parseFloat(String(price.value).replace(",", "."));
+      const p = parseHu(price.value, true);
       const n = parseInt(portions.value, 10);
       const showable = Number.isFinite(p) && Number.isFinite(n) && n > 0;
       out.textContent = showable ? tpl.replace("{price}", formatHuf(p / n)) : "";
@@ -274,12 +293,11 @@
       if (off) off.classList.remove("is-on");
     }
 
-    const num = (v) => parseFloat(String(v).replace(",", "."));
     const cost = () => Number(window.cpCostBase);
 
     function priceFromPct() {
       const c = cost();
-      const p = num(pctEl.value);
+      const p = parseHu(pctEl.value, false);
       if (!Number.isFinite(c) || c <= 0 || !Number.isFinite(p)) return;
       priceEl.value = roundHalfToEven(c * (1 + p / 100));
       window.cpUpdatePerPortion && window.cpUpdatePerPortion();
@@ -288,7 +306,7 @@
 
     function pctFromPrice() {
       const c = cost();
-      const v = num(priceEl.value);
+      const v = parseHu(priceEl.value, true);
       if (!Number.isFinite(c) || c <= 0 || !Number.isFinite(v)) return;
       // One decimal is plenty and keeps the field tidy.
       pctEl.value = Math.round((v / c - 1) * 1000) / 10;
@@ -331,8 +349,8 @@
     const paidEl = document.getElementById("paid");
     window.cpUpdatePaidWarning = function () {
       if (!paidEl) return;
-      const p = num(paidEl.value);
-      const f = num(priceEl.value);
+      const p = parseHu(paidEl.value, true);
+      const f = parseHu(priceEl.value, true);
       const short = Number.isFinite(p) && Number.isFinite(f) && p < f;
       paidEl.classList.toggle("cp-underpaid", short);
     };
@@ -357,14 +375,11 @@
     const paidEl = document.getElementById("paid");
     if (!lines || !tpl || !addBtn || !paidEl) return;
 
-    // Hungarian notation: spaces as thousands separators, a comma as decimal mark.
-    const parse = (v) => Number(String(v).replace(/\s/g, "").replace(",", "."));
-
     function refreshTotal() {
       let sum = 0;
       let any = false;
       lines.querySelectorAll(".cp-payment-amount").forEach((el) => {
-        const v = parse(el.value);
+        const v = parseHu(el.value, true);
         if (el.value.trim() !== "" && Number.isFinite(v) && v > 0) {
           sum += Math.round(v); // whole forints, as the server rounds them
           any = true;

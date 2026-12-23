@@ -64,6 +64,20 @@ def _update_date() -> Mapped[dt.datetime]:
 # --- GROUPS ------------------------------------------------------------------
 
 
+# The base-cost group (Munkadíj, Rezsi) — added fresh to every offer, so it is
+# never saved into a Recept (recipe); its lines are a row of their own in the
+# statistics. Identified by its seeded name (§3.1/§3.2).
+BASE_GROUP_NAME = "Alap"
+
+# Last-minute add-ons (candle, sparkler) asked for at handover. Pricing treats
+# this group specially: adding one RAISES the final price instead of eating the
+# margin, so the chef is never silently paid less for saying yes (§Extra).
+EXTRA_GROUP_NAME = "Extra"
+
+# Looked up by name, so the UI must not rename them.
+PROTECTED_GROUP_NAMES = (BASE_GROUP_NAME, EXTRA_GROUP_NAME)
+
+
 class Group(Base):
     __tablename__ = "groups"
 

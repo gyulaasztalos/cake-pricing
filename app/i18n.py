@@ -209,6 +209,11 @@ HU: dict[str, str] = {
     "groups.title": "Csoportok",
     "groups.new": "Új csoport",
     "groups.name": "Név",
+    "groups.name_protected": (
+        "Ez a csoport nem nevezhető át: az árazás és a statisztika a neve alapján találja meg."
+    ),
+    "groups.name_taken": "Már van ilyen nevű csoport.",
+    "groups.name_empty": "Adj meg egy nevet.",
     "groups.sort_order": "Sorrend",
     # components
     "components.title": "Összetevők",
@@ -284,6 +289,7 @@ HU: dict[str, str] = {
     "offers.entry_date_unset": "az első mentéskor rögzül",
     "offers.status": "Státusz",
     "offers.year": "Év",
+    "offers.year_hint": "A lezárt rendeléseket szűri; a nyitottak mindig látszanak.",
     "offers.sort_desc": "Legkésőbbi elöl",
     "offers.sort_desc_hint": "Alapértelmezés: a legközelebbi határidő van elöl.",
     "offers.status.draft": "Vázlat",
@@ -353,7 +359,18 @@ HU: dict[str, str] = {
     "settings.export": "Adatmentés (Export)",
     "settings.import": "Visszatöltés (Import)",
     "settings.export_hint": "A teljes adatbázis letöltése egy fájlba (JSON).",
-    "settings.import_hint": "Korábban exportált fájl visszatöltése.",
+    "settings.import_hint": (
+        "Korábban exportált fájl visszatöltése. A jelenlegi adatok helyére kerül."
+    ),
+    "settings.import_confirm": (
+        "A visszatöltés TÖRLI az összes jelenlegi adatot (ügyfelek, ajánlatok, árak, "
+        "készlet), és a fájl tartalmát teszi a helyére. Biztosan folytatod?"
+    ),
+    "settings.import_done": "A mentés visszatöltve.",
+    "settings.import_error": (
+        "Ez a fájl nem teljes vagy nem olvasható mentés, ezért nem töltöttük vissza. "
+        "A meglévő adatokból semmi nem változott."
+    ),
     "settings.pricing": "Árazás",
     "settings.default_profit_pct": "Alapértelmezett nyereség %",
     "settings.default_profit_pct_hint": (
@@ -513,6 +530,7 @@ HU: dict[str, str] = {
         "Ezek az összetevők termékazonosítóval rendelkeznek, de a mai árfigyelő "
         "fájlban nem szerepeltek. Ellenőrizd a kódot az összetevőnél."
     ),
+    "errors.cross_site": "Ez a kérés másik weboldalról érkezett, ezért nem hajtottuk végre.",
     # empty states
     "empty.no_results": "Nincs találat.",
 }

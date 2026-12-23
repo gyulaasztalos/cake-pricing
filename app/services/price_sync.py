@@ -14,7 +14,7 @@ File shape (verified against the live file):
     work with no numeric assumptions;
   * column I = "Maximum ár" (Hungarian decimal comma, e.g. '499,0000').
   * the SAME product id can appear on several rows (one per store chain) with
-    different prices — we AVERAGE them, rounded to whole forint (owner's choice).
+    different prices — we take the MEDIAN, rounded to whole forint (see parse_prices).
 
 Everything raises on failure so the CronJob fails loudly (→ AlertManager).
 """
@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import warnings
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
 from io import BytesIO
@@ -34,10 +35,13 @@ from sqlalchemy.orm import Session
 
 from app.models import Component, ComponentPrice, PriceSyncState
 from app.routers._helpers import decimal_hu
+from app.services.hungarian import hu_order
 
 # Column indices (0-based) in the worksheet.
 _COL_PRODUCT_ID = 0  # A — Termék azonosító
 _COL_PRICE = 8  # I — Maximum ár
+
+type FeedRow = tuple[object, ...]
 
 # Chains sometimes publish a plainly wrong row (a 1 kg bag of sugar listed at
 # 2990 Ft next to 318 and 331). A spread this wide means one of the rows is bad,
@@ -90,11 +94,35 @@ def fetch_xlsx(url: str) -> bytes:
     return resp.content
 
 
+def feed_rows(data: bytes) -> Iterator[FeedRow]:
+    """The data rows of the árfigyelő XLSX, columns A–I. Streamed (read_only), so the
+    ~25k-row file stays light."""
+    with warnings.catch_warnings():
+        # The feed ships without a default style; openpyxl warns but reads fine.
+        warnings.simplefilter("ignore", category=UserWarning)
+        workbook = openpyxl.load_workbook(BytesIO(data), read_only=True, data_only=True)
+    try:
+        worksheet = workbook[workbook.sheetnames[0]]
+        yield from worksheet.iter_rows(min_row=2, max_col=_COL_PRICE + 1, values_only=True)
+    finally:
+        workbook.close()
+
+
+def id_and_price(row: FeedRow) -> tuple[object, object]:
+    """The two cells of a feed row the prices are made of (short row → no price)."""
+    return (row[_COL_PRODUCT_ID], row[_COL_PRICE]) if len(row) > _COL_PRICE else (None, None)
+
+
 def parse_prices(data: bytes) -> dict[str, FeedPrice]:
+    """Map exact Termék azonosító -> its price, from the whole file."""
+    return median_prices(id_and_price(row) for row in feed_rows(data))
+
+
+def median_prices(cells: Iterable[tuple[object, object]]) -> dict[str, FeedPrice]:
     """Map exact Termék azonosító -> the MEDIAN Maximum ár (whole forint).
 
-    Reading is streamed (read_only) so the ~25k-row file stays light. Rows with
-    a blank id or an unparseable price are skipped.
+    Rows with a blank id or an unusable price are skipped. ZERO is unusable: no
+    shop gives a product away, and one such row used to price a component at 0 Ft.
 
     The median, not the mean: a product id appears once per store chain, and a
     single chain publishing nonsense used to drag the average far away from every
@@ -107,25 +135,14 @@ def parse_prices(data: bytes) -> dict[str, FeedPrice]:
     bad one; such products are marked `reliable=False` (106 of them in that same
     sample) and the caller declines to price from them rather than guessing.
     """
-    with warnings.catch_warnings():
-        # The feed ships without a default style; openpyxl warns but reads fine.
-        warnings.simplefilter("ignore", category=UserWarning)
-        workbook = openpyxl.load_workbook(BytesIO(data), read_only=True, data_only=True)
-    try:
-        worksheet = workbook[workbook.sheetnames[0]]
-        collected: dict[str, list[Decimal]] = {}
-        for row in worksheet.iter_rows(min_row=2, values_only=True):
-            if len(row) <= _COL_PRICE:
-                continue
-            raw_id = row[_COL_PRODUCT_ID]
-            if raw_id is None or not str(raw_id).strip():
-                continue
-            price = decimal_hu(str(row[_COL_PRICE]) if row[_COL_PRICE] is not None else "")
-            if price is None or price < 0:
-                continue
-            collected.setdefault(str(raw_id).strip(), []).append(price)
-    finally:
-        workbook.close()
+    collected: dict[str, list[Decimal]] = {}
+    for raw_id, raw_price in cells:
+        if raw_id is None or not str(raw_id).strip():
+            continue
+        price = decimal_hu(str(raw_price) if raw_price is not None else "")
+        if price is None or price < Decimal("0.5"):  # zero, or zero once rounded
+            continue
+        collected.setdefault(str(raw_id).strip(), []).append(price)
 
     prices: dict[str, FeedPrice] = {}
     for product_id, values in collected.items():
@@ -170,7 +187,7 @@ def apply_price_change(
 ) -> None:
     """Temporal price change (§3.4): close the open row and insert a new one at
     the same instant, carrying the existing base_amount (unless a new one is
-    given) and moving the price. Mirrors the manual change_price endpoint."""
+    given) and moving the price."""
     now = dt.datetime.now(dt.UTC)
     # The open row's effective_date came from the DB's now() (transaction time);
     # a small clock skew between the DB and this process could otherwise leave
@@ -189,6 +206,25 @@ def apply_price_change(
     )
 
 
+def set_price(
+    session: Session, component_id: int, base_amount: Decimal, base_price: Decimal
+) -> None:
+    """The chef's own price change: the same step as the sync's, or the first price
+    of a component that has none open."""
+    open_row = _current_open_price(session, component_id)
+    if open_row is not None:
+        apply_price_change(session, open_row, base_price, base_amount)
+        return
+    session.add(
+        ComponentPrice(
+            component_id=component_id,
+            base_amount=base_amount,
+            base_price=base_price,
+            effective_date=dt.datetime.now(dt.UTC),
+        )
+    )
+
+
 def run_sync(session: Session, prices: dict[str, FeedPrice]) -> SyncResult:
     """Reconcile every component that has a product_id against `prices`.
 
@@ -199,7 +235,9 @@ def run_sync(session: Session, prices: dict[str, FeedPrice]) -> SyncResult:
     result = SyncResult()
     now = dt.datetime.now(dt.UTC)
     components = session.scalars(
-        select(Component).where(Component.product_id.is_not(None)).order_by(Component.name)
+        select(Component)
+        .where(Component.product_id.is_not(None))
+        .order_by(hu_order(Component.name))
     ).all()
     for comp in components:
         product_id = (comp.product_id or "").strip()

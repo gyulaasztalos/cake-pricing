@@ -29,6 +29,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import delete, func, null, select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -46,8 +47,14 @@ from app.models import (
     RecipeItem,
     StockMovement,
 )
+from app.services import stock
 
 SCHEMA_VERSION = 1
+
+
+class BundleError(ValueError):
+    """The file is not a complete backup this app can restore."""
+
 
 # Export/import order respects FK dependencies (parents first).
 _ORDER = [
@@ -65,6 +72,22 @@ _ORDER = [
     ("purchase_articles", PurchaseArticle),
     ("purchase_links", PurchaseLink),
 ]
+
+# Every bundle ever exported carries these (the first release's tables), so one
+# without them is truncated or not a backup at all. A REPLACE import deletes
+# everything first: treating a missing table as "empty" would silently wipe it.
+# Tables added later (payments, purchases, settings) stay optional, for old backups.
+REQUIRED_TABLES = (
+    "groups",
+    "components",
+    "component_prices",
+    "customers",
+    "offers",
+    "offer_components",
+    "recipes",
+    "recipe_items",
+    "stock_movements",
+)
 
 
 def _to_jsonable(value: Any) -> Any:
@@ -120,18 +143,44 @@ def _coerce(model: Any, row: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _checked_tables(bundle: Any) -> dict[str, list[dict[str, Any]]]:
+    """The bundle's tables, or BundleError unless it is a complete backup."""
+    if not isinstance(bundle, dict):
+        raise BundleError("not a backup file")
+    version = bundle.get("schema_version")
+    if version != SCHEMA_VERSION:
+        raise BundleError(f"Unsupported schema_version: {version!r} (expected {SCHEMA_VERSION})")
+    tables = bundle.get("tables")
+    if not isinstance(tables, dict):
+        raise BundleError("the backup has no tables")
+    if missing := [name for name in REQUIRED_TABLES if name not in tables]:
+        raise BundleError(f"tables missing from the backup: {', '.join(missing)}")
+    for name, rows in tables.items():
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise BundleError(f"unreadable table in the backup: {name}")
+    return tables
+
+
 def import_bundle(
     session: Session, bundle: dict[str, Any], *, replace: bool = True
 ) -> dict[str, int]:
     """Load a bundle. REPLACE mode wipes existing data first and preserves ids.
 
-    Raises ValueError on unknown/newer schema_version.
+    Raises BundleError on anything but a complete, consistent backup: its shape is
+    checked before the first DELETE, and a row the database refuses surfaces the
+    same way. Does NOT commit — on an error the caller rolls back, so the existing
+    data is untouched.
     """
-    version = bundle.get("schema_version")
-    if version != SCHEMA_VERSION:
-        raise ValueError(f"Unsupported schema_version: {version!r} (expected {SCHEMA_VERSION})")
-    tables = bundle.get("tables", {})
+    tables = _checked_tables(bundle)
+    try:
+        return _load(session, tables, replace=replace)
+    except (SQLAlchemyError, ArithmeticError, TypeError, ValueError) as exc:
+        raise BundleError(f"unusable data in the backup: {type(exc).__name__}") from exc
 
+
+def _load(
+    session: Session, tables: dict[str, list[dict[str, Any]]], *, replace: bool
+) -> dict[str, int]:
     if replace:
         # Delete children-first (reverse dependency order).
         for _name, model in reversed(_ORDER):
@@ -173,6 +222,9 @@ def import_bundle(
         )
         session.flush()
 
+    # A bundle exported before 0016 still has boxes taken by refused offers.
+    stock.return_undelivered(session)
+
     # Settings: restored only when the bundle carries them, so an older backup
     # (before they were exported) leaves the current settings alone.
     settings_rows = tables.get("app_settings") or []
@@ -207,5 +259,9 @@ def _restore_settings(session: Session, row: dict[str, Any]) -> None:
         setattr(current, col.name, value)
 
 
-def import_json(session: Session, data: str, *, replace: bool = True) -> dict[str, int]:
-    return import_bundle(session, json.loads(data), replace=replace)
+def import_json(session: Session, data: bytes | str, *, replace: bool = True) -> dict[str, int]:
+    try:
+        bundle = json.loads(data.decode("utf-8") if isinstance(data, bytes) else data)
+    except ValueError as exc:  # JSONDecodeError and UnicodeDecodeError alike
+        raise BundleError("not a JSON file") from exc
+    return import_bundle(session, bundle, replace=replace)

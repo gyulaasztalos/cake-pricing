@@ -23,7 +23,7 @@
     <span class="cp-sort-asc">{{ m.icon('arrow-up-narrow-wide') }}</span>
     <span class="cp-sort-desc">{{ m.icon('arrow-down-wide-narrow') }}</span>
   </label>
-  {{ m.multiselect('year', t('offers.year'), year_options, selected_years) }}
+  {{ m.multiselect('year', t('offers.year'), year_options, selected_years, hint=t('offers.year_hint')) }}
 </form>
 <div id="cp-rows">{% include "offers/_rows.html" %}</div>
 {% endblock %}

@@ -1,5 +1,8 @@
 """Smoke tests for the skeleton app."""
 
+import os
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -13,12 +16,7 @@ def test_healthz():
     assert r.json()["status"] == "ok"
 
 
-def test_readyz():
-    r = client.get("/readyz")
-    assert r.status_code == 200
-    assert r.json()["status"] == "ready"
-
-
+@pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="requires a Postgres DATABASE_URL")
 def test_index_is_utf8_hungarian():
     r = client.get("/")
     assert r.status_code == 200

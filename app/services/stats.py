@@ -27,6 +27,8 @@ from markupsafe import Markup, escape
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
+from app.models import BASE_GROUP_NAME
+
 # Offer statuses that represent a real, won sale (revenue-bearing). 'deposit'
 # (Előlegezve) is included so an accepted offer that receives a deposit does not
 # fall out of revenue.
@@ -57,9 +59,6 @@ STATUS_ORDER = (
 # restricted to Kész so it would reconcile with the breakdown, but it still
 # counted the QUOTE of a finished order with no payment recorded.)
 _REVENUE = "COALESCE(o.paid, 0)"
-
-# The base-cost group (Munkadíj, Rezsi) — same constant the offer form uses.
-BASE_GROUP_NAME = "Alap"
 
 # The moment that decides an offer's year/month: its deadline, or — if it has
 # none yet — when it was created. Every period filter and chart bucket reads this.

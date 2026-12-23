@@ -94,7 +94,7 @@ def test_components_group_multiselect(clean_db, seed_component):
     assert "Liszt" in both and "Vaj" in both
 
 
-def _seed_years(*years: int) -> None:
+def _seed_years(*years: int, status: str = "done", theme: str = "T{}") -> None:
     import datetime as dt
 
     from app.db import SessionLocal
@@ -109,8 +109,8 @@ def _seed_years(*years: int) -> None:
             s.add(
                 Offer(
                     customer_id=c.id,
-                    theme=f"T{yr}",
-                    status="sent",
+                    theme=theme.format(yr),
+                    status=status,
                     entry_date=dt.datetime(yr, 6, 1, tzinfo=dt.UTC),
                 )
             )
@@ -151,9 +151,13 @@ def test_year_defaults_to_the_current_year(clean_db):
     older, current = f"T{this_year - 1}", f"T{this_year}"
 
     first_load = client.get("/offers").text
-    assert current in first_load and older not in first_load
     # Ticked in the dropdown, so the UI agrees with what it filtered by.
     assert f'value="{this_year}" checked' in first_load
+    # What that default does to finished orders, once they are asked for:
+    finished = client.get(
+        "/offers", params={"f": "1", "status": "done", "year": str(this_year)}
+    ).text
+    assert current in finished and older not in finished
 
     # An explicit submission wins — including "everything" (nothing ticked).
     both = client.get("/offers", params={"f": "1"}).text
@@ -165,8 +169,42 @@ def test_year_default_falls_back_to_all_when_this_year_is_empty(clean_db):
     import datetime as dt
 
     old = dt.datetime.now(dt.UTC).year - 3
-    _seed_years(old)
+    _seed_years(old, status="sent")
     assert f"T{old}" in client.get("/offers").text
+
+
+@pytest.mark.parametrize("status", ["draft", "sent", "accepted", "deposit"])
+def test_open_orders_show_whatever_year_they_were_created(clean_db, status):
+    """In January the list defaults to the new year, which has an order as soon as
+    one is taken — and every order still open from December vanished. The year only
+    ever narrows FINISHED orders (owner's decision, 2026-12-23)."""
+    import datetime as dt
+
+    this_year = dt.datetime.now(dt.UTC).year
+    _seed_years(this_year - 1, this_year, status=status, theme="Nyitott{}")
+    older, current = f"Nyitott{this_year - 1}", f"Nyitott{this_year}"
+    first_load = client.get("/offers").text
+    assert older in first_load and current in first_load
+    ticked = client.get("/offers", params={"f": "1", "year": str(this_year)}).text
+    assert older in ticked and current in ticked
+
+
+@pytest.mark.parametrize("status", ["done", "rejected", "cancelled"])
+def test_the_year_narrows_finished_orders(clean_db, status):
+    _seed_years(2024, 2025, status=status)
+    _seed_years(2024, status="sent", theme="Nyitott{}")
+    html = client.get("/offers", params={"f": "1", "year": "2025"}).text
+    assert "T2025" in html and "T2024" not in html and "Nyitott2024" in html
+    # The status filter still decides on its own whether open orders show at all.
+    html = client.get("/offers", params={"f": "1", "status": status, "year": "2025"}).text
+    assert "T2025" in html and "T2024" not in html and "Nyitott2024" not in html
+
+
+def test_every_status_is_either_open_or_finished():
+    """A new status must be sorted into one of the two, or the year hides it."""
+    from app.routers.offers import DEFAULT_STATUS_FILTER, STATUSES
+
+    assert set(STATUSES) - set(DEFAULT_STATUS_FILTER) == {"done", "rejected", "cancelled"}
 
 
 def test_filter_responses_refresh_the_counters_out_of_band(clean_db):
