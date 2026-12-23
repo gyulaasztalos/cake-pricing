@@ -353,7 +353,18 @@ HU: dict[str, str] = {
     "settings.export": "Adatmentés (Export)",
     "settings.import": "Visszatöltés (Import)",
     "settings.export_hint": "A teljes adatbázis letöltése egy fájlba (JSON).",
-    "settings.import_hint": "Korábban exportált fájl visszatöltése.",
+    "settings.import_hint": (
+        "Korábban exportált fájl visszatöltése. A jelenlegi adatok helyére kerül."
+    ),
+    "settings.import_confirm": (
+        "A visszatöltés TÖRLI az összes jelenlegi adatot (ügyfelek, ajánlatok, árak, "
+        "készlet), és a fájl tartalmát teszi a helyére. Biztosan folytatod?"
+    ),
+    "settings.import_done": "A mentés visszatöltve.",
+    "settings.import_error": (
+        "Ez a fájl nem teljes vagy nem olvasható mentés, ezért nem töltöttük vissza. "
+        "A meglévő adatokból semmi nem változott."
+    ),
     "settings.pricing": "Árazás",
     "settings.default_profit_pct": "Alapértelmezett nyereség %",
     "settings.default_profit_pct_hint": (

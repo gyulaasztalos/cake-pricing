@@ -4,6 +4,7 @@ default profit %, and the Címke / Gyártmánylap templates + sticker size."""
 from __future__ import annotations
 
 import datetime as dt
+import logging
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, Response
@@ -24,6 +25,7 @@ from app.services import portability
 from app.templating import templates
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 LABEL_MM_RANGE = (20, 300)  # mirrors app_settings_label_size_check (migration 0010)
@@ -59,6 +61,8 @@ def _page_ctx(request: Request, session: Session) -> dict:
         "active_nav": "settings",
         "calendar_feed_url": calendar_router.feed_url(request),
         "default_profit_pct": default_profit_pct(session),
+        "imported": request.query_params.get("imported") == "1",
+        "import_error": None,
         **_documents_ctx(session.get(AppSettings, 1)),
     }
 
@@ -160,8 +164,22 @@ def export_data(session: Session = Depends(get_session)):
     )
 
 
-@router.post("/settings/import")
-async def import_data(file: UploadFile = File(...), session: Session = Depends(get_session)):
-    raw = (await file.read()).decode("utf-8")
-    portability.import_json(session, raw, replace=True)
-    return see_other(session, "/settings")
+@router.post("/settings/import", response_class=HTMLResponse)
+def import_data(
+    request: Request, file: UploadFile = File(...), session: Session = Depends(get_session)
+):
+    """REPLACE the whole database with a backup. All or nothing: any problem with
+    the file rolls everything back and says so on the page.
+
+    A plain `def` on purpose (threadpool): a restore takes seconds and would freeze
+    every other request on the event loop."""
+    try:
+        portability.import_json(session, file.file.read(), replace=True)
+    except portability.BundleError as exc:
+        session.rollback()
+        # No traceback: a database error would print customer data into the log.
+        logger.warning("backup import refused: %s", exc)
+        ctx = _page_ctx(request, session)
+        ctx["import_error"] = t("settings.import_error")
+        return templates.TemplateResponse(request, "settings/index.html", ctx, status_code=422)
+    return see_other(session, "/settings?imported=1")
