@@ -35,6 +35,7 @@ history, so re-opening a two-year-old offer shows the same numbers it always did
 app/
   main.py            FastAPI factory: no-store + cross-site-write middleware,
                      /healthz /readyz /metrics, router includes, / → /offers.
+  serve.py           Production entrypoint: :8000 whole app, :8001 intake only (§11).
   config.py          Settings from env (locale, tokens, SMTP…).
   db.py              Engine + SessionLocal + get_session() dependency.
   models.py          ORM mirror of schema.sql.
@@ -158,8 +159,9 @@ is the *only* way the outside world writes here. It is deliberately narrow:
 
 - **Auth**: a bearer token (`INTAKE_TOKEN`), compared with `hmac.compare_digest`
   on bytes. Empty token → `503` (disabled). Reachable both via the ClusterIP
-  service (cake-order calls it directly, bypassing the ingress) and via the
-  Authentik ingress (forward-auth first); the token is required either way.
+  service (cake-order calls it directly on the intake-only port `:8001`, bypassing
+  the ingress, see §11) and via the Authentik ingress (forward-auth first); the
+  token is required either way.
 - **Effect**: find-or-create a **non-anonymized** customer matched on the e-mail
   (anchored match to avoid `ann@x` attaching to `joann@x`), then insert an
   **external draft** offer with `request_date` and an explicit `entry_date = NULL`
@@ -545,14 +547,32 @@ per page view on a full history, and the pairs it skips were all false matches.
 ## 11. Deployment topology
 
 - **Image**: multi-arch `python:3.15-slim-trixie` (the uv builder stage uses the
-  same Python image), `uvicorn app.main:app` on `:8000`. Built and released
+  same Python image), `python -m app.serve` on `:8000` and `:8001`. Built and released
   automatically when a merged PR changes the image contents.
 - **k3s / ArgoCD** (`apps/cake-pricing/install/`): Deployment, Service, Traefik
   IngressRoute **behind Authentik forward-auth** (internal host, no public
   tunnel), plus the price-sync **CronJob** and its SMTP ExternalSecret. `readyz`
   runs `SELECT 1` and answers 503 without the database, which gates traffic;
-  `healthz` (liveness) deliberately does not ask. (No NetworkPolicy — cake-pricing is internal,
-  not a DMZ, so the job reaches the CDN/SMTP freely.)
+  `healthz` (liveness) deliberately does not ask.
+- **Who can reach the app inside the cluster.** The app has no login of its own;
+  Authentik sits at the ingress, so a pod that talks to the Service directly skips
+  it. A **NetworkPolicy** (`charts/cake-pricing/templates/networkpolicy.yaml` in
+  homelab-charts) therefore admits only:
+
+  | Port | Serves | Admitted pods |
+  |---|---|---|
+  | `:8000` | the whole app | Traefik, Prometheus |
+  | `:8001` | `POST /api/intake/offers`, nothing else | cake-order |
+
+  A NetworkPolicy cannot tell paths apart, hence the second port: cake-order faces
+  the internet and must not be able to open the export or a backup restore. One
+  process serves both ([`app/serve.py`](../app/serve.py)): it looks at the port of
+  the socket that accepted the connection (never the Host header) and answers 404
+  on `:8001` to anything but the exact intake call. **Every other pod is refused**,
+  so a new in-cluster client (a dashboard widget, a script) needs its own rule.
+  The policy covers incoming traffic only: the migrate Job and the price sync reach
+  Postgres, the árfigyelő CDN and SMTP freely. Kubelet probes come from the pod's
+  own node, which is always admitted; so is any host-network pod on that node.
 - **Postgres**: a shared CloudNativePG cluster with a managed role and the **C
   locale** (CI and the documented dev container match it, see §12); creds via
   External Secrets Operator (1Password). Alembic migrations run on deploy.

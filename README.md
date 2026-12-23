@@ -100,7 +100,8 @@ verified customer requests here as draft offers via a narrow intake API.
   in-sync (Ⓐ) or not-found (⚠), and
   exposes a last-success gauge on `/metrics` for staleness alerting.
 - **Intake API** (`/api/intake/offers`) — the single token-authed write path used
-  by cake-order to create an external draft offer.
+  by cake-order to create an external draft offer. It also has a port of its own
+  (`:8001`), so cake-order can reach nothing else.
 - **Portability** — full JSON export/import of the database (settings page). An
   import replaces everything, so it asks first and refuses an incomplete file.
 
@@ -149,7 +150,7 @@ If you change dependencies in `pyproject.toml`, regenerate and commit the lock:
 
 ```bash
 docker build -t cake-pricing:dev .
-docker run --rm -p 8000:8000 cake-pricing:dev
+docker run --rm -p 8000:8000 cake-pricing:dev   # :8001 = the intake API only
 ```
 
 ## Releases (CI/CD)
