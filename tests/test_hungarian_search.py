@@ -8,6 +8,7 @@ container both are), or they prove nothing.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 
@@ -83,11 +84,17 @@ def test_components_and_stock_are_ordered_and_found(clean_db, seed_component):
 def test_a_recipe_editor_and_the_groups_are_ordered(people, seed_component):
     for name in ("Zselé", "Áfonya", "Eper"):
         seed_component(name, "Töltelék", "g", "ingredient", "1000", "300")
-        client.post("/groups", data={"name": f"{name}csoport"})
     order = ["Áfonya", "Eper", "Zselé"]
     assert _in_order(client.get("/recipes/1/edit").text, order) == order
+    # The offer form offers the components of a group from this JSON block.
+    block = re.search(r'id="comps-data"[^>]*>(.*?)</script>', client.get("/offers/new").text, re.S)
+    assert block
+    listed = [c["name"] for comps in json.loads(block.group(1)).values() for c in comps]
+    assert listed == order
+
+    for name in ("Zselé", "Áfonya", "Eper"):
+        client.post("/groups", data={"name": f"{name}csoport"})
     assert _in_order(client.get("/groups").text, order) == order
-    assert _in_order(client.get("/offers/new").text, order) == order
 
 
 def test_purchase_components_and_links_are_ordered(clean_db, seed_component):

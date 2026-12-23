@@ -6,7 +6,7 @@ Playwright + Chromium; a live uvicorn server is started once per session.
 
 Run everything:
     podman run -d --name cakepg -e POSTGRES_PASSWORD=devpass -e POSTGRES_USER=cake \\
-        -e POSTGRES_DB=cake-pricing -p 55432:5432 \\\\
+        -e POSTGRES_DB=cake-pricing -p 55432:5432 \\
         -e POSTGRES_INITDB_ARGS="--locale=C --encoding=UTF8" postgres:19
     export DATABASE_URL=postgresql+psycopg://cake:devpass@localhost:55432/cake-pricing
     uv run alembic upgrade head
