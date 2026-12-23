@@ -41,6 +41,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - name: Use the Docker image's Python version
+        # Read from the Dockerfile, so the tests always run on the Python that ships:
+        # when Renovate bumps the FROM lines, that same pull request is tested on the
+        # new version. Fails if the stages disagree (such an image can't start) or if
+        # no version is found. uv reads UV_PYTHON and downloads that Python if needed.
+        run: |
+          PYTHON_VERSION="$(sed -n -E 's/^FROM python:([0-9]+\.[0-9]+).*/\1/p' Dockerfile | sort -u)"
+          if [[ ! "${PYTHON_VERSION}" =~ ^[0-9]+\.[0-9]+$ ]]
+          then
+            echo "::error::Expected one Python version in the Dockerfile, found: ${PYTHON_VERSION//$'\n'/, }"
+            exit 1
+          fi
+          echo "UV_PYTHON=${PYTHON_VERSION}" >> "${GITHUB_ENV}"
+
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
