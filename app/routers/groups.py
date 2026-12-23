@@ -10,13 +10,14 @@ from sqlalchemy.orm import Session
 from app.db import get_session
 from app.models import Group
 from app.routers._helpers import get_or_404, return_to, see_other_back
+from app.services.hungarian import hu_order
 from app.templating import templates
 
 router = APIRouter()
 
 
 def _all_groups(session: Session) -> list[Group]:
-    return list(session.scalars(select(Group).order_by(Group.name)))
+    return list(session.scalars(select(Group).order_by(hu_order(Group.name))))
 
 
 @router.get("/groups", response_class=HTMLResponse)

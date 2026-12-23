@@ -13,6 +13,7 @@ from app.db import get_session
 from app.i18n import t
 from app.models import Customer, Offer
 from app.routers._helpers import get_or_404, return_to, see_other, see_other_back
+from app.services.hungarian import hu_contains, hu_order
 from app.templating import templates
 
 router = APIRouter()
@@ -21,13 +22,9 @@ router = APIRouter()
 @router.get("/customers", response_class=HTMLResponse)
 def list_customers(request: Request, q: str = "", session: Session = Depends(get_session)):
     stmt = select(Customer)
-    if q:
-        like = f"%{q.lower()}%"
-        stmt = stmt.where(
-            func.lower(Customer.name).like(like)
-            | func.lower(func.coalesce(Customer.contact, "")).like(like)
-        )
-    stmt = stmt.order_by(Customer.name)
+    if q.strip():
+        stmt = stmt.where(hu_contains(Customer.name, q) | hu_contains(Customer.contact, q))
+    stmt = stmt.order_by(hu_order(Customer.name))
     customers = list(session.scalars(stmt))
     counts: dict[int, int] = dict(
         session.execute(select(Offer.customer_id, func.count(Offer.id)).group_by(Offer.customer_id))

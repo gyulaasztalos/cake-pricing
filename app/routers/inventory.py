@@ -19,6 +19,7 @@ from app.db import get_session
 from app.models import Component, StockMovement
 from app.routers._helpers import decimal_hu, get_or_404, see_other
 from app.services import stock
+from app.services.hungarian import hu_order
 from app.services.pricing import price_from_rows, prices_for
 from app.templating import templates
 
@@ -37,7 +38,7 @@ def list_inventory(
             select(Component)
             .where(Component.type == "stock_item")
             .options(selectinload(Component.group))
-            .order_by(Component.name)
+            .order_by(hu_order(Component.name))
         )
     )
     now = dt.datetime.now(dt.UTC)
@@ -47,7 +48,7 @@ def list_inventory(
     rows = []
     total_value = Decimal(0)
     for c in items:
-        if q and q.lower() not in c.name.lower():
+        if q.strip().lower() not in c.name.lower():
             continue
         on_hand = stock.on_hand(session, c.id)
         if only_low and on_hand > 0:
@@ -94,7 +95,9 @@ def inventory_detail(component_id: int, request: Request, session: Session = Dep
 def receive_form(request: Request, session: Session = Depends(get_session)):
     items = list(
         session.scalars(
-            select(Component).where(Component.type == "stock_item").order_by(Component.name)
+            select(Component)
+            .where(Component.type == "stock_item")
+            .order_by(hu_order(Component.name))
         )
     )
     return templates.TemplateResponse(request, "inventory/receive.html", {"items": items})

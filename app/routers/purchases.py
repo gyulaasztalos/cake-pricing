@@ -29,6 +29,7 @@ from app.services import (
     receipts_spar,
 )
 from app.services import purchases as svc
+from app.services.hungarian import hu_order
 from app.services.receipts import MAX_PDF_BYTES, Receipt, ReceiptFormatError, pdf_text
 from app.templating import templates
 
@@ -76,14 +77,17 @@ ProposalRow = tuple[svc.PriceProposal | None, svc.MatchProposal | None]
 
 
 def _proposal_rows(
-    price_props: list[svc.PriceProposal], match_props: list[svc.MatchProposal]
+    session: Session,
+    price_props: list[svc.PriceProposal],
+    match_props: list[svc.MatchProposal],
 ) -> list[ProposalRow]:
     by_component = {mp.component.id: mp for mp in match_props}
     rows: list[tuple[Component, ProposalRow]] = [
         (p.component, (p, by_component.pop(p.component.id, None))) for p in price_props
     ]
     rows += [(mp.component, (None, mp)) for mp in by_component.values()]
-    rows.sort(key=lambda r: (r[0].name.casefold(), r[0].id))
+    position = svc.name_positions(session, [component for component, _ in rows])
+    rows.sort(key=lambda r: position[r[0].id])
     return [row for _, row in rows]
 
 
@@ -95,7 +99,7 @@ def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> di
             select(PurchaseLink)
             .options(selectinload(PurchaseLink.article), selectinload(PurchaseLink.component))
             .join(PurchaseLink.component)
-            .order_by(Component.name, PurchaseLink.id)
+            .order_by(hu_order(Component.name), PurchaseLink.id)
         )
     )
     # Per shop: the day to export (Lidl) or share (SPAR) receipts from next time.
@@ -113,14 +117,16 @@ def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> di
         "id_props": id_props,
         # One block per component: its receipt price proposal (if any) first, then
         # its árfigyelő name matches (if any) under it, sorted by component name.
-        "proposal_rows": _proposal_rows(price_props, svc.match_proposals(session)),
+        "proposal_rows": _proposal_rows(session, price_props, svc.match_proposals(session)),
         "suggestions": (
             svc.search_articles(session, q)
             if q.strip()
             else svc.link_suggestions(session, svc.WEAK_MATCH if weak else svc.STRONG_MATCH)
         ),
         "q": q.strip(),
-        "groups": list(session.scalars(select(Group).order_by(Group.sort_order, Group.name))),
+        "groups": list(
+            session.scalars(select(Group).order_by(Group.sort_order, hu_order(Group.name)))
+        ),
         "units": svc.UNITS,
         "new_defaults": svc.new_component_defaults,
         "components": components,  # one shared copy (a <template>)
@@ -133,7 +139,7 @@ def _page_ctx(request: Request, session: Session, weak: bool, q: str = "") -> di
             session.scalars(
                 select(PurchaseArticle)
                 .where(PurchaseArticle.ignored.is_(True))
-                .order_by(PurchaseArticle.name, PurchaseArticle.id)
+                .order_by(hu_order(PurchaseArticle.name), PurchaseArticle.id)
             )
         ),
         "current_all": svc.current_prices(session, [ln.component_id for ln in links]),

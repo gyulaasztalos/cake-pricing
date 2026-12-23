@@ -18,7 +18,8 @@ annotated DDL: [`schema.sql`](schema.sql). Spec lives in a **private**
 uv sync
 # DB is required for most of the app and its tests:
 podman run -d --name cakepricingpg -e POSTGRES_PASSWORD=devpass -e POSTGRES_USER=cake \
-  -e POSTGRES_DB=cake-pricing -p 55434:5432 postgres:18
+  -e POSTGRES_DB=cake-pricing -e POSTGRES_INITDB_ARGS="--locale=C --encoding=UTF8" \
+  -p 55434:5432 postgres:19   # C locale, like production (accents!)
 export DATABASE_URL="postgresql+psycopg://cake:devpass@localhost:55434/cake-pricing"
 uv run alembic upgrade head
 

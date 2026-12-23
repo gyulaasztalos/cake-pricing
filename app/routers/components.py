@@ -11,7 +11,7 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_session
@@ -24,6 +24,7 @@ from app.routers._helpers import (
     see_other,
     see_other_back,
 )
+from app.services.hungarian import hu_contains, hu_order
 from app.services.pricing import pick_effective, prices_for
 from app.templating import templates
 
@@ -31,7 +32,7 @@ router = APIRouter()
 
 
 def _groups(session: Session) -> list[Group]:
-    return list(session.scalars(select(Group).order_by(Group.sort_order, Group.name)))
+    return list(session.scalars(select(Group).order_by(Group.sort_order, hu_order(Group.name))))
 
 
 @router.get("/components", response_class=HTMLResponse)
@@ -49,12 +50,12 @@ def list_components(
     gids = [g.id for g in groups if str(g.id) in submitted]
     stmt = select(Component).options(selectinload(Component.group))
     if q.strip():
-        stmt = stmt.where(func.lower(Component.name).like(f"%{q.strip().lower()}%"))
+        stmt = stmt.where(hu_contains(Component.name, q))
     if gids:
         stmt = stmt.where(Component.group_id.in_(gids))
     if only_active:
         stmt = stmt.where(Component.active.is_(True))
-    stmt = stmt.order_by(Component.name)
+    stmt = stmt.order_by(hu_order(Component.name))
     components = list(session.scalars(stmt))
     now = dt.datetime.now(dt.UTC)
     # One query for all prices, then pick the current row per component (no N+1).

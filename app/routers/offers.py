@@ -36,6 +36,7 @@ from app.routers._helpers import (
 )
 from app.services import offers as offer_svc
 from app.services.calendar import local_today
+from app.services.hungarian import hu_contains, hu_order
 from app.templating import templates
 
 router = APIRouter()
@@ -79,7 +80,7 @@ EXTRA_GROUP_NAME = "Extra"
 def _comps_by_group(session: Session) -> dict[int, list[Component]]:
     grouped: dict[int, list[Component]] = {}
     for c in session.scalars(
-        select(Component).where(Component.active.is_(True)).order_by(Component.name)
+        select(Component).where(Component.active.is_(True)).order_by(hu_order(Component.name))
     ):
         grouped.setdefault(c.group_id, []).append(c)
     return grouped
@@ -200,12 +201,13 @@ def list_offers(
         .order_by(due_order.nullslast(), Offer.id.desc())
     )
     if q.strip():
-        like = f"%{q.strip().lower()}%"
         stmt = stmt.join(Customer).where(
-            func.lower(func.coalesce(Offer.theme, "")).like(like)
-            | func.lower(func.coalesce(Offer.flavor, "")).like(like)
-            | func.lower(func.coalesce(Offer.sponge, "")).like(like)
-            | func.lower(Customer.name).like(like)
+            or_(
+                *(
+                    hu_contains(column, q)
+                    for column in (Offer.theme, Offer.flavor, Offer.sponge, Customer.name)
+                )
+            )
         )
     if selected_status:
         stmt = stmt.where(Offer.status.in_(selected_status))
@@ -248,7 +250,7 @@ def _default_offer_lines(session: Session) -> list[tuple[int, Decimal]]:
     ids = session.scalars(
         select(Component.id)
         .where(Component.type == "service", Component.active.is_(True))
-        .order_by(Component.name)
+        .order_by(hu_order(Component.name))
     )
     return [(cid, Decimal("1")) for cid in ids]
 
@@ -262,10 +264,10 @@ def _form_context(session: Session, offer: Offer | None, pairs, as_of) -> dict:
         session.scalars(
             select(Customer)
             .where(or_(Customer.anonymized_at.is_(None), Customer.id == current))
-            .order_by(Customer.name)
+            .order_by(hu_order(Customer.name))
         )
     )
-    recipes = list(session.scalars(select(Recipe).order_by(Recipe.name)))
+    recipes = list(session.scalars(select(Recipe).order_by(hu_order(Recipe.name))))
     ctx = _sections_ctx(session, group_vms, total)
     ctx.update(
         {

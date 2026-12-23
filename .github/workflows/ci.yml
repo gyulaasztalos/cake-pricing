@@ -23,6 +23,9 @@ jobs:
           POSTGRES_USER: cake
           POSTGRES_PASSWORD: devpass
           POSTGRES_DB: cake-pricing
+          # Like production (CNPG initialises with the C locale). In a UTF-8 locale
+          # the accented-search tests would pass even with the bug they guard.
+          POSTGRES_INITDB_ARGS: --locale=C --encoding=UTF8
         ports:
           - 5432:5432
         options: >-

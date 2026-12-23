@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Component, ComponentPrice, PriceSyncState
 from app.routers._helpers import decimal_hu
+from app.services.hungarian import hu_order
 
 # Column indices (0-based) in the worksheet.
 _COL_PRODUCT_ID = 0  # A — Termék azonosító
@@ -199,7 +200,9 @@ def run_sync(session: Session, prices: dict[str, FeedPrice]) -> SyncResult:
     result = SyncResult()
     now = dt.datetime.now(dt.UTC)
     components = session.scalars(
-        select(Component).where(Component.product_id.is_not(None)).order_by(Component.name)
+        select(Component)
+        .where(Component.product_id.is_not(None))
+        .order_by(hu_order(Component.name))
     ).all()
     for comp in components:
         product_id = (comp.product_id or "").strip()
