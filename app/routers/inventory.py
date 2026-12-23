@@ -42,15 +42,16 @@ def list_inventory(
         )
     )
     now = dt.datetime.now(dt.UTC)
-    # One query for every stock item's price history (no N+1), then value each row
-    # with the same (amount / base_amount) * base_price rounding offers use.
+    # One query for every balance, one for every price history (no N+1); each row is
+    # valued with the same (amount / base_amount) * base_price rounding offers use.
+    balances = stock.on_hand_for(session, [c.id for c in items])
     price_rows = prices_for(session, [c.id for c in items])
     rows = []
     total_value = Decimal(0)
     for c in items:
         if q.strip().lower() not in c.name.lower():
             continue
-        on_hand = stock.on_hand(session, c.id)
+        on_hand = balances[c.id]
         if only_low and on_hand > 0:
             continue
         # Nothing on the shelf is worth nothing: a zero/negative balance (an

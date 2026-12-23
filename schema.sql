@@ -267,7 +267,9 @@ CREATE INDEX idx_stock_movements_offer     ON stock_movements (offer_id) WHERE o
 --      date precedes the component's first price window). No data is mutated;
 --      component_prices stays strictly append-only.
 -- LATERAL picks exactly one price row per line with that priority, so a missing
--- window can never silently drop the line from the total.
+-- window can never silently drop the line from the total. Each candidate is one
+-- index lookup (component_id, effective_date): sorting the whole price history per
+-- line made the statistics slower with every daily price change.
 CREATE VIEW v_offer_line_cost AS
 SELECT
     oc.id             AS offer_component_id,
@@ -282,20 +284,27 @@ SELECT
 FROM offer_components oc
 JOIN offers o ON o.id = oc.offer_id
 JOIN LATERAL (
-    SELECT
-        p.base_amount,
-        p.base_price,
-        (o.entry_date <@ tstzrange(p.effective_date,
-             COALESCE(p.expiration_date, 'infinity'::timestamptz), '[)')) AS covers
-    FROM component_prices p
-    WHERE p.component_id = oc.component_id
-    ORDER BY
-        -- prefer the covering window; otherwise fall back to the earliest price
-        (o.entry_date <@ tstzrange(p.effective_date,
-             COALESCE(p.expiration_date, 'infinity'::timestamptz), '[)')) DESC,
-        p.effective_date ASC
+    SELECT * FROM (
+        -- the covering window (at most one: they never overlap)
+        (SELECT p.base_amount, p.base_price, true AS covers, 0 AS choice
+         FROM component_prices p
+         WHERE p.component_id = oc.component_id
+           AND p.effective_date <= o.entry_date
+           AND (p.expiration_date IS NULL OR p.expiration_date > o.entry_date)
+         ORDER BY p.effective_date DESC
+         LIMIT 1)
+        UNION ALL
+        -- otherwise the earliest price
+        (SELECT p.base_amount, p.base_price, false, 1
+         FROM component_prices p
+         WHERE p.component_id = oc.component_id
+         ORDER BY p.effective_date ASC
+         LIMIT 1)
+    ) candidates
+    ORDER BY choice
     LIMIT 1
-) cp ON true;
+) cp ON true
+WHERE o.entry_date IS NOT NULL;   -- an unpriced external draft has no cost yet (0002)
 
 -- Offer total (calculated_price) = sum of its line costs.
 CREATE VIEW v_offer_cost AS
