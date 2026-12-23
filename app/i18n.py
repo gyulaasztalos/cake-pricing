@@ -284,6 +284,7 @@ HU: dict[str, str] = {
     "offers.entry_date_unset": "az első mentéskor rögzül",
     "offers.status": "Státusz",
     "offers.year": "Év",
+    "offers.year_hint": "A lezárt rendeléseket szűri; a nyitottak mindig látszanak.",
     "offers.sort_desc": "Legkésőbbi elöl",
     "offers.sort_desc_hint": "Alapértelmezés: a legközelebbi határidő van elöl.",
     "offers.status.draft": "Vázlat",

@@ -43,7 +43,7 @@ router = APIRouter()
 
 STATUSES = ["draft", "sent", "accepted", "deposit", "rejected", "done", "cancelled"]
 # Default status filter on the offers list: the "active" statuses — everything
-# except the terminal rejected/done (owner's choice). Applied until the chef
+# except the terminal rejected/done/cancelled (owner's choice). Applied until the chef
 # touches the filter (see `f` marker in list_offers).
 DEFAULT_STATUS_FILTER = ["draft", "sent", "accepted", "deposit"]
 
@@ -212,7 +212,11 @@ def list_offers(
     if selected_status:
         stmt = stmt.where(Offer.status.in_(selected_status))
     if selected_years:
-        stmt = stmt.where(created_year.in_(selected_years))
+        # The year narrows FINISHED orders only. An open one is work to do: it must
+        # not vanish on 2 January because it was taken in December.
+        stmt = stmt.where(
+            or_(Offer.status.in_(DEFAULT_STATUS_FILTER), created_year.in_(selected_years))
+        )
     offers = list(session.scalars(stmt))
     ctx = {
         "offers": offers,
