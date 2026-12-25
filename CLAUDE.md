@@ -5,9 +5,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 Internal, staff-only **cake offer-pricing + catalog + inventory + stats** web app
-(FastAPI + SQLAlchemy + Jinja/HTMX + Pico.css, Python 3.14, `uv`). Sibling of the
-public **cake-order** app; deployed to a k3s HomeLab via the **ArgoCD** repo,
-reached behind **Authentik** forward-auth (not public). Full detail:
+(FastAPI + SQLAlchemy + Jinja/HTMX + Pico.css, Python 3.14+, `uv`; the image and
+CI run the version in the `Dockerfile`). Sibling of the public **cake-order**
+app; deployed to a k3s HomeLab via the **ArgoCD** repo, reached behind
+**Authentik** forward-auth (not public). Full detail:
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); overview: [`README.md`](README.md);
 annotated DDL: [`schema.sql`](schema.sql). Spec lives in a **private**
 `PLANNING.md` (the `§` refs) — not in this repo.
@@ -108,8 +109,8 @@ hang.
   in-cluster client needs a rule there — never open `:8000` to it, since that hands
   over the export and the backup restore. `serve.split_by_port` allows the one exact
   path and refuses the rest; keep it that way round.
-- **`.venv/bin/…` for tools; `uv lock` after editing deps (incl. after a version
-  bump — the lock records the package version).**
+- **`uv lock` after editing deps** (incl. after a version bump — the lock records
+  the package version).
 - **Releases are automatic** (`.github/workflows/auto-release.yml`). When a merged
   PR changes anything that goes into the image (`app/`, `migrations/`,
   `alembic.ini`, `schema.sql`, `scripts/`, `Dockerfile`, `.dockerignore`,
@@ -130,15 +131,13 @@ hang.
   manifests. Verify with `helm template charts/cake-pricing | grep image:` (expect
   one tag everywhere). The migrate Job runs `alembic upgrade head` **before** the
   new app starts; if its image ever lagged the Deployment, a release with a
-  migration would deploy an app whose DB lacks the new column (this bit us at
-  1.11.0 → `offers.paid` 500s, back when the Jobs were separate hardcoded
-  manifests). Run the full gate set before merging.
+  migration would deploy an app whose DB lacks the new column and
+  answers 500. Run the full gate set before merging.
 - **Docker: builder and runtime use the same Python image.** The venv's interpreter
   is a link into the builder's Python, so both stages are `FROM python:X.Y-slim-*`
   and uv is copied in (`COPY --from=ghcr.io/astral-sh/uv:…`); Renovate then bumps
   both `FROM` lines in one PR. A `uv:…-python3.N` builder against a different
-  runtime Python produces an image that can't start (the runtime moved to 3.15
-  alone on 2026-10-13).
+  runtime Python produces an image that can't start.
 - **`see_other()` after every write** (commit-before-redirect); the intake API
   **commits before its 201** because cake-order marks its order forwarded on that
   ack.
@@ -218,9 +217,9 @@ hang.
   BESIDE it and are never part of it: **Tervezett bevétel** (final − paid on
   ONGOING orders: draft/sent/accepted/deposit — still to come) and **Hiány** (final
   − paid on Kész orders, nothing paid counting as 0 — a collection error, money
-  that will not come). For refused/cancelled orders the gap counts as neither. The
-  owner defined these precisely after two rounds of getting it wrong; the full table
-  is in ARCHITECTURE §7 and pinned status-by-status in test_profit.py.
+  that will not come). For refused/cancelled orders the gap counts as neither. These
+  are the owner's definitions; the full table is in ARCHITECTURE §7 and pinned
+  status-by-status in test_profit.py.
 - **Hiány is not a discount.** `done_split.shortfall` is quote − CASH: money that
   should have arrived and did not, so it should normally be **zero** (a non-zero
   value means something went wrong upstream). An intentional price cut is a
@@ -256,9 +255,10 @@ hang.
   not-yet-priced offer. The two footer fields are bound in `offer-form.js`:
   editing either recomputes the other, and a cost-base change follows whichever
   was edited last (initially the %). Never add an `offers.profit_pct` column.
-- **Money/percent inputs are `type=text inputmode=decimal`** + `decimal_hu()`, so
-  the Hungarian comma survives any browser locale — `type=number` silently
-  discards "12,5". This covers final_price, paid, profit % and the amounts.
+- **Money/percent inputs are `type=text inputmode=decimal`** (parsers: see
+  **Hungarian numbers** above), so the Hungarian comma survives any browser locale —
+  `type=number` silently discards "12,5". This covers final_price, paid, profit % and
+  the amounts.
 - **`app_settings` is a seeded singleton**: `tests/conftest._reset_db` restores it
   (UPSERT) rather than truncating, or a saved default leaks between tests.
 - **Raw SQL in `stats.py`** is intentional; interpolate only module constants /
@@ -269,7 +269,7 @@ hang.
   does the job (`macros.multiselect` is a `<details>` + checkboxes with no JS). But
   *don't drop live behaviour to avoid JS*: values the chef watches while typing DO
   need a script — server-render them for the no-JS/first-paint case and enhance from
-  there (see the "Ft / szelet" note: Jinja renders it, `offer-form.js` keeps it
+  there (see **Slice count** below: Jinja renders it, `offer-form.js` keeps it
   live). Inline `<script>`/`onclick` is permitted here (no strict CSP, unlike
   cake-order), but external files are still preferred.
 - **If JS must re-implement a Python formatter, pin the parity with a test.**
@@ -289,7 +289,7 @@ hang.
   can also type anything. That is why `theme`/`flavor`/`sponge` are not enums and
   why stats can group them by value. Adding another such field = column + migration,
   `IntakeOffer` field, offer-form input, list/calendar display, and a `_top()` call
-  in `stats.py` (mirror `sponge`, added 2026-07-26, for the full checklist).
+  in `stats.py` (mirror `sponge` for the full checklist).
 - **Címke / Gyártmánylap PDFs: escape FIRST, then markup.** The chef's template is
   rendered in a sandboxed Jinja env with autoescape OFF, then
   `markup.blocks()` HTML-escapes everything and only then turns `==x==` /
@@ -309,8 +309,9 @@ hang.
   belongs to the árfigyelő sync; receipts never price it and it is not offered for
   linking. A receipt price is applied only if the purchase is NEWER than the
   current price, is the SHELF price (never the coupon price) where the receipt prints
-  one — SPAR prints only the PAID price, see the SPAR rule below — and goes through the
-  chef's review (±50% and `pack_guessed` arrive unticked). Handing a component to
+  one (the older SPAR layout prints only the PAID price, see the SPAR rule
+  below) and goes through the chef's review (±50% and `pack_guessed` arrive
+  unticked). Handing a component to
   the sync must REBASE it to the feed's pack (`_id_proposal`): the sync writes the
   feed's pack price against the base amount. The rebase writes the ÁRFIGYELŐ's
   price (`arfigyelo_price`, stored at import) — never the receipt, which can be
@@ -324,11 +325,11 @@ hang.
   rules in `receipts_lidl.py` each come from a real-receipt failure — keep the
   reconciliation (lines = RÉSZÖSSZEG) green before changing them.
 - **SPAR receipts are MySPAR PDFs, and the parser refuses to guess.** They carry
-  no article number (the name is the id), no shelf price (the PAID price, sale
-  included) and no quantity — a multi-buy is one line with the total, given away
+  no article number (the name is the id). **There are two register
+  layouts.** The older one has no shelf price (the PAID price, sale included) and no
+  quantity — a multi-buy is one line with the total, given away
   only by the bottle deposit after it (n × 50 Ft per bottle → split n ways;
-  shown as "fizetett ár" in the UI). **Two register layouts exist**: the
-  szupermarket one (first seen on the chef's 2026-10 receipt) prints a name-only
+  shown as "fizetett ár" in the UI). The szupermarket layout prints a name-only
   row + `n DB * unit Ft/DB  amount`, discounts as `eC00 … -n` rows, `MYSPAR KUPON`
   1 Ft markers and `ÖSSZESEN:` — there the unit price IS the shelf price and the
   discount goes to `line.discount`, never into the price. Because that layout prints the
