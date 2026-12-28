@@ -54,9 +54,12 @@ verified customer requests here as draft offers via a narrow intake API.
   shows both columns, the label lists it once. Same-named products with different
   Összetevői (two mascarpone brands) stay separate on the label, each with its list. A component can
   get a **Megjelenítési név** printed instead of its name, exactly as typed
-  (Nutella stays capitalised; a plain name is printed in lower case), be flagged **Allergén** (printed bold + underlined) and carry its own
-  **Összetevői** text (printed in parentheses; `==tej==` marks an allergen inside
-  it, `**bold**`, `__underline__`). The text of both documents is a sandboxed
+  (Nutella stays capitalised; a plain name is printed in lower case) and carry its
+  own **Összetevői** list (printed in parentheses), typed as plain text. The app
+  prints the **allergens** bold + underlined by itself, in names and lists alike
+  ("**tej**" in "tejsavópor"). The component form previews the result and warns when
+  a word hides its source ("lecitinek", "liszt"). For an allergen the app does not
+  know, tick **Allergén** (the name) or write `==szó==` (in the list). The text of both documents is a sandboxed
   **Jinja template** edited on Beállítások (`{{ ingredient_list }}`,
   `{{ ingredient_table }}`, `{{ portions }}`, `{% if portions %}torta{% else
   %}desszert{% endif %}`, …). The PDF reflects the form as it is on screen, unsaved

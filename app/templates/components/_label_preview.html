@@ -1,0 +1,13 @@
+{# How the component prints on the Címke. `preview` is safe HTML from markup.inline(). #}
+{% if printed and preview %}
+<p class="cp-label-preview">
+  <small class="cp-muted">{{ t('components.label_preview') }}</small><br>
+  {{ preview }}
+</p>
+{% if unclear %}
+<p class="cp-label-preview">
+  <span class="cp-badge is-warn">⚠</span>
+  {{ t('components.label_unclear', words=unclear | join(', ')) }}
+</p>
+{% endif %}
+{% endif %}

@@ -82,8 +82,8 @@ def test_ingredient_text_marks_allergens_and_appends_sub_ingredients():
     egg = _ing("tojás", "db", "7", allergen=True)
     masc = _ing("mascarpone", "g", "250", subs="tejszín, ==tej==, E234")
     assert egg.text == "==tojás=="
-    assert masc.text == "mascarpone (tejszín, ==tej==, E234)"
-    assert masc.line == "250 g mascarpone (tejszín, ==tej==, E234)"
+    assert masc.text == "==mascarpone== (==tej==szín, ==tej==, E234)"
+    assert masc.line == "250 g ==mascarpone== (==tej==szín, ==tej==, E234)"
     assert _ing("só", "g", "2.5").line == "2,5 g só"  # Hungarian decimal comma
 
 
@@ -92,7 +92,7 @@ def test_allergen_names_collects_flags_and_marked_sub_ingredients():
         _ing("búzaliszt", "g", "140", allergen=True),
         _ing("mascarpone", "g", "250", subs="tejszín (==tej==), ==Tej==, víz"),
     ]
-    assert doc.allergen_names(items) == ["búzaliszt", "tej"]
+    assert doc.allergen_names(items) == ["búza", "tej"]
 
 
 # --- templates ----------------------------------------------------------------
@@ -134,8 +134,8 @@ def test_production_sheet_table_has_one_column_per_group():
     ]
     html = _body(doc.DEFAULT_PRODUCTION_SHEET_TEMPLATE, portions=16, flavor="citrom", groups=groups)
     assert "<th>Piskóta</th><th>Töltelék</th>" in html
-    assert "<td>140 g liszt</td><td>250 g mascarpone (<b><u>tej</u></b>)</td>" in html
-    assert "<td>7 db tojás</td><td></td>" in html
+    assert "<td>140 g liszt</td><td>250 g <b><u>mascarpone</u></b> (<b><u>tej</u></b>)</td>" in html
+    assert "<td>7 db <b><u>tojás</u></b></td><td></td>" in html
     assert "<u>helyben átvétel</u>" in html
     # The table is a block of its own, never nested in a <p>.
     assert "<p><table" not in html
@@ -300,9 +300,9 @@ def test_same_named_products_with_different_contents_stay_apart_on_the_label(cle
         subs="tejszín, ==tej==, ==szója== lecitin",
         display="mascarpone",
     )
-    # Same contents, only spacing/case differ → still ONE entry.
+    # Same contents, only spacing, case and hand-made marks differ → still ONE entry.
     brand_c = _component(
-        session, "Mascarpone C", "Burkolat", "g", subs="Tejszín,  ==tej==", display="mascarpone"
+        session, "Mascarpone C", "Burkolat", "g", subs="Tejszín,  tej", display="mascarpone"
     )
 
     merged, groups = doc.collect(
@@ -315,7 +315,7 @@ def test_same_named_products_with_different_contents_stay_apart_on_the_label(cle
     # No allergen is lost: the one only B carries is still listed.
     assert doc.allergen_names(merged) == ["tej", "szója"]
     html = _body("{{ ingredient_list }}", items=merged)
-    assert "mascarpone (tejszín, <b><u>tej</u></b>), mascarpone (tejszín" in html
+    assert html.count("<b><u>mascarpone</u></b> (<b><u>tej</u></b>szín, <b><u>tej</u></b>") == 2
     assert "<b><u>szója</u></b> lecitin)" in html
     # The production sheet never merged: each product keeps its own row.
     assert [i.amount for i in groups[0].ingredients] == [250, 100]
@@ -370,9 +370,11 @@ def test_documents_print_the_display_name_as_typed_or_the_name_lower_cased(clean
         ("tojás m", 7),  # a blank display name falls back to the name
     ]
     assert [i.name for i in groups[1].ingredients] == ["Kristálycukor", "Nutella"]
-    assert doc.allergen_names(merged) == ["búzaliszt bl55"]
+    assert doc.allergen_names(merged) == ["búza", "tojás"]
     html = _body("{{ ingredient_list }}", items=merged)
-    assert html == "<p>kristálycukor, <b><u>búzaliszt bl55</u></b>, Nutella, tojás m</p>"
+    assert html == (
+        "<p>kristálycukor, <b><u>búza</u></b>liszt bl55, Nutella, <b><u>tojás</u></b> m</p>"
+    )
 
 
 def _offer_form(session, **extra):

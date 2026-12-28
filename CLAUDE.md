@@ -305,6 +305,12 @@ hang.
   columns are NULL = built-in default (`documents.DEFAULT_*`). The two PDF
   buttons must stay AFTER Save in the form (Enter fires the first submit button).
   The runtime image needs Pango + a font (`Dockerfile`, and the CI apt step).
+- **Allergens are found by the app, not typed** (`services/allergens.py`): the chef
+  records plain text, marking happens at render time and is never stored. A missed
+  allergen is a health risk, a needless mark is not: add an exception only for a
+  word that can never contain the allergen, with a test in both directions
+  ("zab" is in "szabályozó", "sajt" in "sajtolt", "rozs" in "rozsmaring"). What the
+  text does not say ("lecitinek", "liszt") is warned about, never guessed.
 - **Vásárlások: one price source per component.** A component WITH a `product_id`
   belongs to the árfigyelő sync; receipts never price it and it is not offered for
   linking. A receipt price is applied only if the purchase is NEWER than the

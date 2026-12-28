@@ -243,10 +243,19 @@ HU: dict[str, str] = {
     "components.allergen": "Allergén",
     "components.allergen_short": "Allergén",
     "components.sub_ingredients": "Összetevői (összetett alapanyagnál)",
-    "components.sub_ingredients_placeholder": "pl. tejszín, víz, ==vaj==, stabilizátor (E407)",
+    "components.sub_ingredients_placeholder": "pl. tejszín, víz, vaj, stabilizátor (E407)",
     "components.sub_ingredients_hint": (
-        "A gyártói címke összetevői; a címkén zárójelben jelenik meg. "
-        "Allergén: ==tej== (félkövér + aláhúzott), **félkövér**, __aláhúzott__."
+        "A gyártói címke összetevői, sima szövegként; a címkén zárójelben jelenik meg. "
+        "Az allergéneket az app magától kiemeli."
+    ),
+    "components.allergen_hint": (
+        "Csak akkor kell, ha a név allergén, de az előnézet nem emeli ki. Az összetevők "
+        "között ugyanerre: ==szó==."
+    ),
+    "components.label_preview": "Így jelenik meg a címkén:",
+    "components.label_unclear": (
+        "Nem derül ki, miből készült: {words}. Nézd meg a gyártói címkén, és írd be "
+        "(pl. szójalecitin, búzaliszt)."
     ),
     "components.product_id": "Termék azonosító",
     "components.product_id_hint": "az árfigyelő termékkódja (opcionális)",

@@ -24,7 +24,8 @@ from app.routers._helpers import (
     see_other,
     see_other_back,
 )
-from app.services import price_sync
+from app.services import allergens, markup, price_sync
+from app.services import documents as doc_svc
 from app.services.hungarian import hu_contains, hu_order
 from app.services.pricing import pick_effective, prices_for
 from app.templating import templates
@@ -34,6 +35,14 @@ router = APIRouter()
 
 def _groups(session: Session) -> list[Group]:
     return list(session.scalars(select(Group).order_by(Group.sort_order, hu_order(Group.name))))
+
+
+def _printed_allergens(comp: Component) -> list[str]:
+    """The allergens the documents mark on this component; none if never printed."""
+    if comp.type != "ingredient":
+        return []
+    named = allergens.names(doc_svc.printed_name(comp), whole_if_unknown=comp.allergen)
+    return list(dict.fromkeys(named + allergens.names(comp.sub_ingredients or "")))
 
 
 @router.get("/components", response_class=HTMLResponse)
@@ -65,6 +74,7 @@ def list_components(
     ctx = {
         "components": components,
         "prices": prices,
+        "allergens": {c.id: _printed_allergens(c) for c in components},
         "group_options": [(g.id, g.name) for g in groups],
         "selected_groups": set(gids),
         "q": q,
@@ -104,6 +114,7 @@ def new_component_form(
         "components/form.html",
         {
             "c": None,
+            "printed": False,  # nothing typed yet
             "groups": _groups(session),
             "preset_group": group_id,
             "return_to": return_to(request, "/components"),
@@ -115,11 +126,14 @@ def new_component_form(
 def edit_component_form(
     component_id: int, request: Request, session: Session = Depends(get_session)
 ):
+    comp = get_or_404(session, Component, component_id)
     return templates.TemplateResponse(
         request,
         "components/form.html",
-        {
-            "c": get_or_404(session, Component, component_id),
+        _label_preview(comp.name, comp.display_name, comp.allergen, comp.sub_ingredients)
+        | {
+            "c": comp,
+            "printed": comp.type == "ingredient",
             "groups": _groups(session),
             "preset_group": None,
             "return_to": return_to(request, "/components"),
@@ -142,7 +156,42 @@ def quick_new_form(
 def _sub_ingredients(raw: str) -> str | None:
     """The "Összetevői" text on ONE line: it is printed inside parentheses after
     the ingredient, so a pasted label's line breaks would only break the list."""
-    return " ".join(raw.split()) or None
+    return allergens.clean(raw) or None
+
+
+def _label_preview(
+    name: str, display_name: str | None, allergen: bool, sub_ingredients: str | None
+) -> dict:
+    """How the component prints on the Címke, and what the text leaves unclear."""
+    ing = doc_svc.Ingredient(
+        component_id=0,
+        name=doc_svc.printed_name(Component(name=name, display_name=display_name)),
+        unit="g",
+        amount=Decimal(0),
+        allergen=allergen,
+        sub_ingredients=sub_ingredients,
+    )
+    return {
+        "preview": markup.inline(ing.text),
+        # A list says more than the name, so only what is missing from it matters.
+        "unclear": allergens.unclear(ing.sub_ingredients or ing.name),
+    }
+
+
+@router.post("/components/label-preview", response_class=HTMLResponse)
+def label_preview(
+    request: Request,
+    name: str = Form(""),
+    display_name: str = Form(""),
+    type: str = Form("ingredient"),
+    allergen: bool = Form(False),
+    sub_ingredients: str = Form(""),
+):
+    """Live preview under the component form's fields. Writes nothing."""
+    ctx = _label_preview(name, display_name, allergen, sub_ingredients)
+    return templates.TemplateResponse(
+        request, "components/_label_preview.html", ctx | {"printed": type == "ingredient"}
+    )
 
 
 def _base_amount(raw: str) -> Decimal:

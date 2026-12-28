@@ -76,6 +76,7 @@ app/
     portability.py   Export/import serialization.
     documents.py     Címke/Gyártmánylap: ingredient ordering, sandboxed Jinja,
                      WeasyPrint PDF (no URL fetching).
+    allergens.py     Finds the EU's 14 allergens in plain Hungarian text; unclear words.
     markup.py        The chef's ==allergen== / **bold** / __underline__ → safe HTML.
   jobs/price_sync.py Daily CronJob entrypoint (python -m app.jobs.price_sync).
   metrics.py         Custom /metrics gauge: last price-sync success (per scrape).
@@ -330,7 +331,14 @@ because Enter in a field fires the form's *first* submit button.
    (`documents.printed_name`). Merging ignores case, and needs the same
    **sub-ingredient list** too: two same-named products with different contents
    (two mascarpone brands) stay two label entries, so no list — and no allergen
-   marked in it — is ever dropped.
+   marked in it — is ever dropped. The allergens in names and lists are marked here
+   by [`services/allergens.py`](../app/services/allergens.py), at render time: the
+   stored text stays as typed, so a new word in the list reaches every component.
+   Only the allergen part of a compound is marked (Commission guidance C(2017) 4864,
+   point 16). `components.allergen` and a hand-made `==x==` only add what the app
+   does not recognise. The component form shows the same result live
+   (`POST /components/label-preview`, writes nothing) with a warning for words whose
+   source is missing. `{{ allergens }}` lists the common names (vaj → tej).
 2. **Render** the chef's template (`app_settings.label_template` /
    `production_sheet_template`; NULL = the built-in default, so improving the
    default reaches uncustomised installs) in an **`ImmutableSandboxedEnvironment`**,

@@ -120,11 +120,12 @@ class Component(Base):
     # Megjelenítési név: printed on the Címke / Gyártmánylap instead of `name`
     # when set (0011), exactly as typed; the plain name is printed lower-cased.
     display_name: Mapped[str | None] = mapped_column(Text)
-    # Allergén: printed bold + underlined on the Címke / Gyártmánylap (0010).
+    # Allergén: marks the name on the Címke / Gyártmánylap (0010) when the app does
+    # not recognise it as one itself (app/services/allergens.py).
     allergen: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
     # The ingredient's OWN ingredients, copied from the manufacturer's label
-    # (mascarpone → "tejszín, víz, …"). Lightweight markup (app/services/markup.py)
-    # marks allergens inside it; printed in parentheses after the ingredient.
+    # (mascarpone → "tejszín, víz, …") as plain text; printed in parentheses after
+    # the ingredient, its allergens marked at render time.
     sub_ingredients: Mapped[str | None] = mapped_column(Text)
     entry_date: Mapped[dt.datetime] = _entry_date()
     update_date: Mapped[dt.datetime] = _update_date()

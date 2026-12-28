@@ -51,9 +51,10 @@ CREATE TABLE components (
     price_missing_at TIMESTAMPTZ,                 -- the sync did not find that id (UI warning)
     display_name TEXT,                            -- printed on Címke/Gyártmánylap
                                                   -- instead of name, as typed
-    allergen     BOOLEAN     NOT NULL DEFAULT false, -- bold+underlined on Címke/Gyártmánylap
+    allergen     BOOLEAN     NOT NULL DEFAULT false, -- mark the name even if the app
+                                                  -- does not recognise it
     sub_ingredients TEXT,                         -- the ingredient's own ingredients
-                                                  -- (markup: ==allergen==), in parens
+                                                  -- (plain text), printed in parens
     entry_date   TIMESTAMPTZ NOT NULL DEFAULT now(),
     update_date  TIMESTAMPTZ NOT NULL DEFAULT now()
 );

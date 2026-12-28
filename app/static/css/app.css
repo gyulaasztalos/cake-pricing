@@ -292,6 +292,9 @@ form.cp-topbar > select[name="year"] { width: auto; }
 .cp-doc-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .75rem; }
 .cp-doc-actions > button { width: auto; margin: 0; display: inline-flex; align-items: center; gap: .35rem; }
 
+/* Component form: how the ingredient prints. A pasted list can hold long words. */
+.cp-label-preview { overflow-wrap: anywhere; margin: .75rem 0; }
+
 /* Beállítások: sticker size side by side, template textareas in a fixed font. */
 .cp-label-size { display: flex; flex-wrap: wrap; gap: 1rem; }
 .cp-label-size > label { flex: 0 1 10rem; }

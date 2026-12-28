@@ -8,7 +8,8 @@ Pipeline, deliberately in this order so nothing a user typed can become markup:
    a ``db`` line (eggs, lemons) counts as **1 g whatever the count** (owner's
    rule: the piece count says nothing about weight). The label merges a
    component used in several groups; the production sheet keeps one column per
-   group (Piskóta | Töltelék …), as the sheet's format asks.
+   group (Piskóta | Töltelék …), as the sheet's format asks. The allergens in the
+   names and sub-ingredient lists are marked here (app/services/allergens.py).
 2. **Render** the chef's template (Beállítások) in a SANDBOXED Jinja environment
    with autoescape OFF — the output is still plain text with markup markers.
    Only plain values are exposed (never ORM objects, so a template cannot walk
@@ -27,7 +28,6 @@ text for every UI language (owner's call).
 from __future__ import annotations
 
 import datetime as dt
-import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -43,7 +43,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.i18n import t
 from app.models import Component
-from app.services import markup
+from app.services import allergens, markup
 from app.templating import format_date
 
 # A pasted template is a few hundred characters; anything far beyond that is a
@@ -137,9 +137,9 @@ class Ingredient:
 
     @property
     def text(self) -> str:
-        """``==tojás==`` / ``mascarpone (tejszín, ==tej==)`` — markup, not HTML."""
-        name = markup.allergen(self.name) if self.allergen else self.name
-        subs = " ".join((self.sub_ingredients or "").split())
+        """``==tojás==`` / ``mascarpone (==tej==szín)`` — markup, not HTML."""
+        name = allergens.mark(self.name, whole_if_unknown=self.allergen)
+        subs = allergens.mark(self.sub_ingredients or "")
         return f"{name} ({subs})" if subs else name
 
     @property
@@ -173,9 +173,10 @@ def _merge_key(ing: Ingredient) -> tuple[str, str, str]:
     Two products sharing a printed name (two brands of mascarpone) can have
     different ingredient lists. Merging them would print one list and silently
     drop the other — allergens marked only in the dropped list included — so
-    the sub-ingredient list is part of the key (spacing and case ignored).
+    the sub-ingredient list is part of the key (spacing, case and hand-made marks
+    the app makes itself are ignored).
     """
-    subs = " ".join((ing.sub_ingredients or "").split()).casefold()
+    subs = allergens.mark(ing.sub_ingredients or "").casefold()
     return ing.name.strip().casefold(), ing.unit.strip().lower(), subs
 
 
@@ -246,19 +247,13 @@ def collect(
     return _sorted(list(merged.values())), group_list
 
 
-_ALLERGEN_MARK = re.compile(r"==(\S(?:[^\n]*?\S)?)==")
-
-
 def allergen_names(ingredients: list[Ingredient]) -> list[str]:
-    """Every allergen, flagged or marked inside a sub-ingredient list, deduplicated."""
-    seen: dict[str, str] = {}
+    """Every allergen in the names and sub-ingredient lists, deduplicated."""
+    seen: dict[str, None] = {}
     for ing in ingredients:
-        found = ([ing.name] if ing.allergen else []) + _ALLERGEN_MARK.findall(
-            ing.sub_ingredients or ""
-        )
-        for name in found:
-            seen.setdefault(name.strip().casefold(), name.strip())
-    return list(seen.values())
+        seen.update(dict.fromkeys(allergens.names(ing.name, whole_if_unknown=ing.allergen)))
+        seen.update(dict.fromkeys(allergens.names(ing.sub_ingredients or "")))
+    return list(seen)
 
 
 # --- 2. render (sandboxed) ----------------------------------------------------

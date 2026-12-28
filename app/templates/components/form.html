@@ -49,11 +49,18 @@
            placeholder="{{ c.name if c else '' }}">
     <small class="cp-muted">{{ t('components.display_name_hint') }}</small>
   </label>
-  <label><input type="checkbox" name="allergen" value="true" {{ 'checked' if c and c.allergen }}> {{ t('components.allergen') }}</label>
   <label>{{ t('components.sub_ingredients') }}
     <textarea name="sub_ingredients" rows="3" placeholder="{{ t('components.sub_ingredients_placeholder') }}">{{ c.sub_ingredients if c and c.sub_ingredients else '' }}</textarea>
     <small class="cp-muted">{{ t('components.sub_ingredients_hint') }}</small>
   </label>
+  <label><input type="checkbox" name="allergen" value="true" {{ 'checked' if c and c.allergen }}> {{ t('components.allergen') }}</label>
+  <small class="cp-muted">{{ t('components.allergen_hint') }}</small>
+  {# Server-rendered for the saved values, then redrawn while the chef types. #}
+  <div id="label-preview" aria-live="polite"
+       hx-post="/components/label-preview" hx-include="closest form" hx-sync="this:replace"
+       hx-trigger="input delay:300ms from:closest form, change delay:300ms from:closest form">
+    {% include "components/_label_preview.html" %}
+  </div>
   <label>{{ t('components.notes') }} <textarea name="notes">{{ c.notes if c and c.notes else '' }}</textarea></label>
 
   {% if not c %}

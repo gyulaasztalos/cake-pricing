@@ -1,0 +1,33 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "cake-trial",
+      "runtimeExecutable": "/Users/red/Documents/GitHub/cake-pricing/.venv/bin/uvicorn",
+      "runtimeArgs": [
+        "app.main:app",
+        "--port",
+        "8011"
+      ],
+      "env": {
+        "DATABASE_URL": "postgresql+psycopg://cake:devpass@localhost:55434/cake-trial",
+        "APP_ENV": "dev"
+      },
+      "port": 8011
+    },
+    {
+      "name": "cake-dev",
+      "runtimeExecutable": "/Users/red/Documents/GitHub/cake-pricing/.venv/bin/uvicorn",
+      "runtimeArgs": [
+        "app.main:app",
+        "--port",
+        "8012"
+      ],
+      "env": {
+        "DATABASE_URL": "postgresql+psycopg://cake:devpass@localhost:55434/cake-pricing",
+        "APP_ENV": "dev"
+      },
+      "port": 8012
+    }
+  ]
+}
