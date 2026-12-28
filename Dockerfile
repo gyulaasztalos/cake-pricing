@@ -47,6 +47,13 @@ RUN apt-get update \
         libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
+# Build the font cache here: the container's file system is read-only. Image layers
+# keep file times in whole seconds, so the font folders get such a time first;
+# otherwise fontconfig finds the cache outdated and tries to rebuild it on every PDF.
+RUN find /usr/share/fonts /usr/local/share/fonts -type d \
+        -exec touch -d "$(date '+%Y-%m-%d %H:%M:%S')" {} + \
+    && fc-cache -f
+
 RUN groupadd -g $USER_GID $USERNAME \
     && useradd -m -u $USER_UID -g $USER_GID -s /usr/sbin/nologin $USERNAME
 
