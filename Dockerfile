@@ -42,15 +42,16 @@ ENV PATH="/app/.venv/bin:$PATH" \
 
 # WeasyPrint (Címke / Gyártmánylap PDFs) renders through Pango, and needs a font
 # with the Hungarian accents (ő, ű). Runtime libraries only — no compiler.
+#
+# The font cache is built here, because the container's file system is read-only.
+# It is only valid while the font folders keep the time it recorded. Image layers
+# drop fractions of a second, so the folders get a whole-second time first. Keep it
+# all in ONE step: BuildKit does not save a folder's new time in a later layer.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
-    && rm -rf /var/lib/apt/lists/*
-
-# Build the font cache here: the container's file system is read-only. Image layers
-# keep file times in whole seconds, so the font folders get such a time first;
-# otherwise fontconfig finds the cache outdated and tries to rebuild it on every PDF.
-RUN find /usr/share/fonts /usr/local/share/fonts -type d \
+    && rm -rf /var/lib/apt/lists/* \
+    && find /usr/share/fonts /usr/local/share/fonts -type d \
         -exec touch -d "$(date '+%Y-%m-%d %H:%M:%S')" {} + \
     && fc-cache -f
 
