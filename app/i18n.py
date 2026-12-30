@@ -390,7 +390,7 @@ HU: dict[str, str] = {
         "Az ajánlat alján lévő „Címke generálása” és „Gyártmánylap generálása” gomb "
         "ezekből a sablonokból készít PDF-et. Csak az Alapanyag típusú összetevők "
         "kerülnek bele, mennyiség szerint csökkenő sorrendben (g és ml egyenrangú, "
-        "a db-os tétel 1 g-nak számít)."
+        "a db-os tétel 1 g-nak számít). Az Extra csoport egyikre sem kerül rá."
     ),
     "settings.label_size": "Címke mérete",
     "settings.label_width_mm": "Szélesség (mm)",

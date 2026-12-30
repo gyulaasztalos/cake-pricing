@@ -296,6 +296,7 @@ hang.
   `**x**` / `__x__` into tags. Never pass pre-built HTML through the template
   (the ingredient table goes in as a random token, substituted last), never hand
   it an ORM object, and keep WeasyPrint on `URLFetcher(allowed_protocols=())`.
+  The **Extra** group (candles, sparklers) is on neither document (owner's rule).
   Ordering: only `type='ingredient'`, g = ml, a `db` line weighs 1 g. Names are
   `printed_name()`: the Megjelenítési név (`display_name`) AS TYPED (brands like
   Nutella keep their capitals), or else `name` lower-cased — use it for ordering,
@@ -309,7 +310,8 @@ hang.
   records plain text, marking happens at render time and is never stored. A missed
   allergen is a health risk, a needless mark is not: add an exception only for a
   word that can never contain the allergen, with a test in both directions
-  ("zab" is in "szabályozó", "sajt" in "sajtolt", "rozs" in "rozsmaring"). What the
+  ("zab" is in "szabályozó", "sajt" in "sajtolt", "rozs" in "rozsmaring"). Lecithin
+  (E322) is always marked unless it says napraforgó or repce (owner's rule). What the
   text does not say ("lecitinek", "liszt") is warned about, never guessed.
 - **Vásárlások: one price source per component.** A component WITH a `product_id`
   belongs to the árfigyelő sync; receipts never price it and it is not offered for
