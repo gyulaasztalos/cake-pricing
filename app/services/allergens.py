@@ -14,6 +14,10 @@ health risk, a needless mark is only ugly. Add an exception to `_NOT_ALLERGEN`
 only for a whole word or phrase that can never contain the allergen, and cover
 both directions in tests/test_allergens.py.
 
+Lecithin (E322) is always marked, unless the text says it is from sunflower or
+rapeseed: the owner's rule, because it is usually soy and the manufacturers often
+leave that out.
+
 The app cannot know what the text does not say: `unclear()` lists the words whose
 source is missing ("lecitinek", "liszt"), for a warning on the component form.
 """
@@ -28,6 +32,10 @@ from app.services import markup
 # Not preceded by a letter: "zab" but not "szabályozó".
 _START = r"(?<!\w)"
 
+_E322 = r"E[ -]?322\w*"
+# What lecithin can be made from without being an allergen.
+_OILSEED = r"(?:napraforgó|repc[eé])(?:mag)?(?:b[óő]l)?"
+
 # Words that contain an allergen's name but not the allergen. Matched first.
 _NOT_ALLERGEN = (
     r"\w+mentes\w*",  # laktózmentes, tejmentes, tojásmentes
@@ -38,6 +46,13 @@ _NOT_ALLERGEN = (
     r"sajtol\w*",  # hidegen sajtolt
     r"(?:szerecsen|kókusz|kóla)dió\w*",
     r"búzavirág\w*",
+    # "napraforgó-lecitin (E322)", "repcelecitin", "lecitinek (napraforgó)". The
+    # bracket must name nothing else, so "(napraforgó, szója)" is still marked.
+    rf"(?:{_E322} ?[(-]? ?)?{_OILSEED}[ -]?lecith?in\w*(?: ?\({_E322}\))?",
+    (
+        rf"(?:lecith?in\w*|{_E322})(?: ?\({_E322}\))? ?"
+        rf"\((?:{_E322}[,:;]? ?)?{_OILSEED}(?:(?:, ?| és | vagy | ?/ ?){_OILSEED})*\)"
+    ),
 )
 
 # What the allergen is called in {{ allergens }} → the words that mean it.
@@ -58,7 +73,8 @@ _ALLERGENS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("árpa", (_START + r"(?:sör)?árp[aá]",)),
     ("zab", (_START + r"zab",)),
     ("tojás", (r"toj[áa]s", r"lizozim", r"ovalbumin")),
-    ("szója", (r"sz[óo]j[aá]", _START + r"tofu")),
+    ("szója", (r"sz[óo]ja[ -]?lecith?in", r"sz[óo]j[aá]", _START + r"tofu")),
+    ("lecitin", (r"lecith?in", _START + _E322)),
     (
         "tej",
         (

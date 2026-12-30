@@ -3,9 +3,9 @@
 Pipeline, deliberately in this order so nothing a user typed can become markup:
 
 1. **Collect** the offer's ingredient lines — only ``type == 'ingredient'``
-   (Alapanyag) components, never services or stock items — and sort them by
-   amount, descending, as food labelling requires. g and ml compare as equals;
-   a ``db`` line (eggs, lemons) counts as **1 g whatever the count** (owner's
+   (Alapanyag) components, never services, stock items or the Extra group — and
+   sort them by amount, descending, as food labelling requires. g and ml compare as
+   equals; a ``db`` line (eggs, lemons) counts as **1 g whatever the count** (owner's
    rule: the piece count says nothing about weight). The label merges a
    component used in several groups; the production sheet keeps one column per
    group (Piskóta | Töltelék …), as the sheet's format asks. The allergens in the
@@ -42,7 +42,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.i18n import t
-from app.models import Component
+from app.models import EXTRA_GROUP_NAME, Component
 from app.services import allergens, markup
 from app.templating import format_date
 
@@ -192,6 +192,9 @@ def collect(
     reads "kristálycukor" once (with the summed amount deciding its place), case
     ignored — while two same-named products with DIFFERENT contents stay two
     entries, each with its own list. Every name is `printed_name()`.
+
+    The Extra group is on neither document (owner's rule): it holds the add-ons of
+    a handover, such as candles and sparklers, not what the cake is made of.
     """
     ids = [cid for cid, amount in pairs if amount > 0]
     if not ids:
@@ -207,7 +210,7 @@ def collect(
     per_group: dict[int, dict[int, Ingredient]] = {}
     for cid, amount in pairs:
         comp = comps.get(cid)
-        if comp is None or amount <= 0:
+        if comp is None or amount <= 0 or comp.group.name == EXTRA_GROUP_NAME:
             continue
         bucket = per_group.setdefault(comp.group_id, {})
         if cid in bucket:

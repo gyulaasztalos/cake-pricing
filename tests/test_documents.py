@@ -313,10 +313,10 @@ def test_same_named_products_with_different_contents_stay_apart_on_the_label(cle
         ("mascarpone", 100, "tejszín, ==tej==, ==szója== lecitin"),  # B kept whole
     ]
     # No allergen is lost: the one only B carries is still listed.
-    assert doc.allergen_names(merged) == ["tej", "szója"]
+    assert doc.allergen_names(merged) == ["tej", "szója", "lecitin"]
     html = _body("{{ ingredient_list }}", items=merged)
     assert html.count("<b><u>mascarpone</u></b> (<b><u>tej</u></b>szín, <b><u>tej</u></b>") == 2
-    assert "<b><u>szója</u></b> lecitin)" in html
+    assert "<b><u>szója</u></b> <b><u>lecitin</u></b>)" in html
     # The production sheet never merged: each product keeps its own row.
     assert [i.amount for i in groups[0].ingredients] == [250, 100]
 
@@ -405,6 +405,39 @@ def test_label_and_production_sheet_endpoints_return_inline_pdfs(clean_db, sessi
         assert r.headers["content-type"] == "application/pdf"
         assert r.headers["content-disposition"].startswith("inline;")
         assert r.content.startswith(b"%PDF")
+
+
+@needs_db
+def test_neither_document_lists_the_extra_group(clean_db, session, monkeypatch):
+    from app.models import AppSettings
+
+    row = session.get(AppSettings, 1)
+    row.label_template = row.production_sheet_template = (
+        "{{ ingredient_table }}\n\n{{ ingredient_list }} | {{ allergens }}"
+        "{% for g in groups %} [{{ g.name }}]{% endfor %}"
+    )
+    session.commit()
+    form = _offer_form(session)
+    nuts = _component(session, "pisztácia", "Extra", "g")
+    form["component_id"].append(str(nuts))
+    form["amount"].append("30")
+
+    pages: list[str] = []
+
+    def capture(html: str) -> bytes:
+        pages.append(html)
+        return b"%PDF"
+
+    monkeypatch.setattr(doc, "html_to_pdf", capture)
+    monkeypatch.setattr(
+        doc, "html_to_single_page_pdf", lambda build, sizes: capture(build(sizes[0]))
+    )
+    for url in ("/offers/production-sheet.pdf", "/offers/label.pdf"):
+        assert client.post(url, data=form).status_code == 200
+    assert len(pages) == 2
+    for page in pages:
+        assert "mascarpone" in page and "[Töltelék]" in page
+        assert "Extra" not in page and "pisztácia" not in page
 
 
 @needs_db

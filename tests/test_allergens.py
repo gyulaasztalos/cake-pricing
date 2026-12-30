@@ -25,7 +25,16 @@ needs_db = pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="requires DA
         ("habtejszín", "hab==tej==szín"),
         ("búzakeményítő", "==búza==keményítő"),
         ("tönkölybúzaliszt", "==tönkölybúza==liszt"),
-        ("szójalecitin", "==szója==lecitin"),
+        # Lecithin is marked unless it is said to be from sunflower or rapeseed.
+        ("szójalecitin, szója-lecitin", "==szójalecitin==, ==szója-lecitin=="),
+        ("emulgeálószer: lecitinek, E322", "emulgeálószer: ==lecitin==ek, ==E322=="),
+        ("lecithin, tojáslecitin", "==lecithin==, ==tojás====lecitin=="),
+        ("repceolaj, lecitin", "repceolaj, ==lecitin=="),
+        ("lecitinek (repce, szója)", "==lecitin==ek (repce, ==szója==)"),
+        ("lecitinek (szója)", "==lecitin==ek (==szója==)"),
+        ("lecitinek (napraforgó, szója)", "==lecitin==ek (napraforgó, ==szója==)"),
+        ("napraforgóolaj, lecitin", "napraforgóolaj, ==lecitin=="),
+        ("lecitin (napraforgóolajban)", "==lecitin== (napraforgóolajban)"),
         ("mandulaliszt", "==mandula==liszt"),
         ("kálium-metabiszulfit", "kálium-metabi==szulfit=="),
         ("mélyalmos tojás", "mélyalmos ==tojás=="),
@@ -59,6 +68,11 @@ def test_allergens_are_marked(text, marked):
         "laktózmentes, tejmentes, gluténmentes, tojásmentes",
         "szerecsendió, kókuszdió",
         "zsírsavak mono- és digliceridjei, E471, E2200",
+        "napraforgólecitin, napraforgó-lecitin, napraforgó lecitinek",
+        "emulgeálószer (lecitinek (napraforgó)), lecitin (E322, napraforgó)",
+        "napraforgó lecitin(E322), E322 (napraforgó), E322 napraforgólecitin",
+        "repcelecitin, repce-lecitin (E322), lecitinek (repce), lecitin (repcéből)",
+        "lecitinek (napraforgó, repce), lecitinek (repce és napraforgó)",
         "halva, rákóczi, laktáz enzim, hajdina",
     ],
 )
@@ -117,7 +131,7 @@ def test_label_preview_marks_escapes_and_warns():
         data={"name": "Étcsoki <b>", "sub_ingredients": "tejpor, lecitinek", "type": "ingredient"},
     )
     assert r.status_code == 200
-    assert "étcsoki &lt;b&gt; (<b><u>tej</u></b>por, lecitinek)" in r.text
+    assert "étcsoki &lt;b&gt; (<b><u>tej</u></b>por, <b><u>lecitin</u></b>ek)" in r.text
     assert "Nem derül ki, miből készült: lecitin" in r.text
 
 

@@ -320,7 +320,8 @@ form **submit the form** (`formaction` + `formtarget=_blank`, `formnovalidate`) 
 screen, unsaved edits included; nothing is written. They sit AFTER Save in the DOM
 because Enter in a field fires the form's *first* submit button.
 
-1. **Collect** only `type='ingredient'` (Alapanyag) lines; sort descending by
+1. **Collect** only `type='ingredient'` (Alapanyag) lines, never the **Extra** group
+   (candles, sparklers: not part of the cake); sort descending by
    amount — g and ml equal (kg/l ×1000), any other unit (`db`) weighs **1 g
    regardless of count** (owner's rule). A line belongs to its component's group,
    so sugar in both sponge and filling is two same-named components: the sheet keeps
@@ -335,7 +336,9 @@ because Enter in a field fires the form's *first* submit button.
    by [`services/allergens.py`](../app/services/allergens.py), at render time: the
    stored text stays as typed, so a new word in the list reaches every component.
    Only the allergen part of a compound is marked (Commission guidance C(2017) 4864,
-   point 16). `components.allergen` and a hand-made `==x==` only add what the app
+   point 16). Lecithin (E322) is marked unless the text says napraforgó or
+   repce.
+   `components.allergen` and a hand-made `==x==` only add what the app
    does not recognise. The component form shows the same result live
    (`POST /components/label-preview`, writes nothing) with a warning for words whose
    source is missing. `{{ allergens }}` lists the common names (vaj → tej).
