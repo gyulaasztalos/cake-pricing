@@ -71,6 +71,9 @@ hang.
 
 ## Conventions & invariants (don't break these)
 
+- **A new offer starts with the components ticked `in_new_offers`** (Munkadíj,
+  Rezsi), whatever their type or group. Never go by type 'service' again: it put
+  Kiszállítás into every offer.
 - **Never store cost.** Query `v_offer_cost` / use `pricing.py`. `entry_date` is
   the immutable pricing anchor; external drafts stay `entry_date = NULL` until the
   chef first saves them (intake writes an explicit SQL `NULL`, not Python `None`).

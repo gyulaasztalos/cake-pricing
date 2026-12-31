@@ -127,6 +127,10 @@ class Component(Base):
     # (mascarpone → "tejszín, víz, …") as plain text; printed in parentheses after
     # the ingredient, its allergens marked at render time.
     sub_ingredients: Mapped[str | None] = mapped_column(Text)
+    # Every new offer starts with this component, amount 1 (Munkadíj, Rezsi; 0018).
+    in_new_offers: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     entry_date: Mapped[dt.datetime] = _entry_date()
     update_date: Mapped[dt.datetime] = _update_date()
 

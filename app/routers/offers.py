@@ -241,11 +241,11 @@ def offer_detail(offer_id: int, request: Request, session: Session = Depends(get
 
 
 def _default_offer_lines(session: Session) -> list[tuple[int, Decimal]]:
-    """Lines every new offer starts with: the base-cost service components
-    (Munkadíj, Rezsi+amortizáció) at amount 1 each (§3.2)."""
+    """Lines every new offer starts with, amount 1 each (§3.2): the components the
+    chef ticked for it, such as Munkadíj and Rezsi+amortizáció."""
     ids = session.scalars(
         select(Component.id)
-        .where(Component.type == "service", Component.active.is_(True))
+        .where(Component.in_new_offers.is_(True), Component.active.is_(True))
         .order_by(hu_order(Component.name))
     )
     return [(cid, Decimal("1")) for cid in ids]

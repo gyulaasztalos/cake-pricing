@@ -217,6 +217,7 @@ def quick_new_create(
     group_id: int = Form(...),
     unit: str = Form("db"),
     type: str = Form("ingredient"),
+    product_id: str = Form(""),
     base_amount: str = Form(...),
     base_price: str = Form(...),
     session: Session = Depends(get_session),
@@ -224,7 +225,12 @@ def quick_new_create(
     amount_dec = _base_amount(base_amount)
     price_dec = _base_price(base_price)
     comp = Component(
-        name=name.strip(), group_id=group_id, unit=unit.strip(), type=type, active=True
+        name=name.strip(),
+        group_id=group_id,
+        unit=unit.strip(),
+        type=type,
+        active=True,
+        product_id=product_id.strip() or None,
     )
     session.add(comp)
     session.flush()
@@ -252,6 +258,7 @@ def create_component(
     product_id: str = Form(""),
     display_name: str = Form(""),
     allergen: bool = Form(False),
+    in_new_offers: bool = Form(False),
     sub_ingredients: str = Form(""),
     base_amount: str = Form(...),
     base_price: str = Form(...),
@@ -270,6 +277,7 @@ def create_component(
         product_id=product_id.strip() or None,
         display_name=display_name.strip() or None,
         allergen=allergen,
+        in_new_offers=in_new_offers,
         sub_ingredients=_sub_ingredients(sub_ingredients),
     )
     session.add(comp)
@@ -290,6 +298,7 @@ def update_component(
     product_id: str = Form(""),
     display_name: str = Form(""),
     allergen: bool = Form(False),
+    in_new_offers: bool = Form(False),
     sub_ingredients: str = Form(""),
     return_to: str = Form(""),
     session: Session = Depends(get_session),
@@ -297,6 +306,7 @@ def update_component(
     comp = get_or_404(session, Component, component_id)
     comp.display_name = display_name.strip() or None
     comp.allergen = allergen
+    comp.in_new_offers = in_new_offers
     comp.sub_ingredients = _sub_ingredients(sub_ingredients)
     comp.name = name.strip()
     comp.group_id = group_id

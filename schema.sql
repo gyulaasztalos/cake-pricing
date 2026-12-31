@@ -55,6 +55,7 @@ CREATE TABLE components (
                                                   -- does not recognise it
     sub_ingredients TEXT,                         -- the ingredient's own ingredients
                                                   -- (plain text), printed in parens
+    in_new_offers BOOLEAN    NOT NULL DEFAULT false, -- every new offer starts with it
     entry_date   TIMESTAMPTZ NOT NULL DEFAULT now(),
     update_date  TIMESTAMPTZ NOT NULL DEFAULT now()
 );

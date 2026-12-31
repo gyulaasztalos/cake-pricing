@@ -96,7 +96,7 @@ quantities/multipliers `Numeric(12,3)`.
 | Table | Role | Notes |
 |-------|------|-------|
 | `groups` | Offer/catalog sections | `sort_order` drives display order (a new group goes last); `Alap` and `Extra` are looked up BY NAME (`models.PROTECTED_GROUP_NAMES`), so the UI refuses to rename them |
-| `components` | Priced building blocks | `type ∈ {ingredient, service, stock_item}`; optional `product_id` (Termék azonosító) + `price_missing_at` (sync warning); `allergen`, `sub_ingredients` and `display_name` for the Címke/Gyártmánylap (§9a) |
+| `components` | Priced building blocks | `type ∈ {ingredient, service, stock_item}`; optional `product_id` (Termék azonosító) + `price_missing_at` (sync warning); `allergen`, `sub_ingredients` and `display_name` for the Címke/Gyártmánylap (§9a); `in_new_offers` = every new offer starts with it (Munkadíj, Rezsi) |
 | `component_prices` | **Temporal, append-only** price history | half-open `[effective_date, expiration_date)`; a GiST **EXCLUDE** constraint forbids overlapping windows per component |
 | `customers` | People/orgs | `anonymized_at` is set when the chef anonymizes the customer (a button — nothing does it on its own): name, contact and customer notes are scrubbed. Offer notes stay: they describe the cake, not the person (owner, 2026-12-23) |
 | `offers` | The core entity | see lifecycle below |
