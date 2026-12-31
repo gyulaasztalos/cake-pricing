@@ -9,7 +9,11 @@
           {% for g in groups %}<option value="{{ g.id }}" {{ 'selected' if preset_group == g.id }}>{{ g.name }}</option>{% endfor %}
         </select>
       </label>
-      <label>{{ t('components.unit') }} <input name="unit" value="db"></label>
+      <label>{{ t('components.unit') }}
+        <select name="unit">
+          {% for u in ['g', 'ml', 'db'] %}<option value="{{ u }}" {{ 'selected' if u == 'db' }}>{{ u }}</option>{% endfor %}
+        </select>
+      </label>
     </div>
     <label>{{ t('components.type') }}
       <select name="type">
@@ -17,6 +21,9 @@
         <option value="service">{{ t('components.type.service') }}</option>
         <option value="stock_item">{{ t('components.type.stock_item') }}</option>
       </select>
+    </label>
+    <label>{{ t('components.product_id') }}
+      <input name="product_id" placeholder="{{ t('components.product_id_hint') }}">
     </label>
     <div class="grid">
       <label>{{ t('components.base_amount') }} <input type="text" inputmode="decimal" name="base_amount" value="1" required></label>

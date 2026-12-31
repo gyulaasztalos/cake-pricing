@@ -31,6 +31,7 @@
     </select>
   </label>
   <label><input type="checkbox" name="active" value="true" {{ 'checked' if (c and c.active) or not c }}> {{ t('components.active') }}</label>
+  <label><input type="checkbox" name="in_new_offers" value="true" {{ 'checked' if c and c.in_new_offers }}> {{ t('components.in_new_offers') }}</label>
   <label>
     {{ t('components.product_id') }}
     {% if c and c.product_id %}

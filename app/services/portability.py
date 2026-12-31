@@ -222,6 +222,19 @@ def _load(
         )
         session.flush()
 
+    # A bundle exported before 0018 does not say which components a new offer starts
+    # with; without them Munkadíj would be missing from it. Backfill as 0018 did.
+    components = tables.get("components") or []
+    if components and "in_new_offers" not in components[0]:
+        session.execute(
+            text(
+                "UPDATE components c SET in_new_offers = true FROM groups g "
+                "WHERE g.id = c.group_id AND g.name = 'Alap' "
+                "AND c.type = 'service' AND c.name <> 'Kiszállítás'"
+            )
+        )
+        session.flush()
+
     # A bundle exported before 0016 still has boxes taken by refused offers.
     stock.return_undelivered(session)
 

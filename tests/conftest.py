@@ -87,15 +87,30 @@ def clean_db():
 
 
 def _seed_component(
-    name: str, group_name: str, unit: str, ctype: str, base_amount: str, base_price: str
+    name: str,
+    group_name: str,
+    unit: str,
+    ctype: str,
+    base_amount: str,
+    base_price: str,
+    *,
+    in_new_offers: bool | None = None,
 ):
+    """`in_new_offers` defaults to what production has: the base-cost services."""
     from app.db import SessionLocal
     from app.models import Component, ComponentPrice, Group
 
     s = SessionLocal()
     try:
         gid = s.query(Group).filter_by(name=group_name).one().id
-        c = Component(name=name, group_id=gid, unit=unit, type=ctype, active=True)
+        c = Component(
+            name=name,
+            group_id=gid,
+            unit=unit,
+            type=ctype,
+            active=True,
+            in_new_offers=ctype == "service" if in_new_offers is None else in_new_offers,
+        )
         s.add(c)
         s.flush()
         s.add(

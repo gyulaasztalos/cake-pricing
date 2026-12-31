@@ -235,6 +235,7 @@ HU: dict[str, str] = {
     "components.base_price": "Alap ár",
     "components.effective": "érvényes",
     "components.now": "most",
+    "components.in_new_offers": "Minden új ajánlathoz hozzáadva (pl. munkadíj)",
     "components.display_name": "Megjelenítési név",
     "components.display_name_hint": (
         "Ez kerül a címkére és a gyártmánylapra, pontosan így (pl. Nutella). "
